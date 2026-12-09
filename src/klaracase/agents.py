@@ -191,7 +191,7 @@ _TOOLS: tuple[_Tool, ...] = (
             "Returns one verdict per citation. A not_found verdict means the citation was not "
             "found in the corpus; it is not a claim that the citation is fabricated. Check "
             "such a citation by hand. A verified_corpus verdict shows that the citation exists, "
-            "not that a quote or a legal claim is correct. Costs at least 2 credits."
+            "not that a quote or a legal claim is correct. Costs at least 5 credits."
         ),
         target="citation_checks.create",
         properties={

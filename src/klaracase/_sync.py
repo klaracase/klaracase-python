@@ -635,7 +635,7 @@ class CitationChecks:
         """Check the citations in a text or in a ready upload (``POST /citation-checks``).
 
         The answer is the finished run. Check ``status`` before you trust ``findings``: a run
-        can end ``rejected`` or ``failed``. The price is by length, from 2 credits; the same
+        can end ``rejected`` or ``failed``. The price is by length, from 5 credits (``max(5, ceil(characters / 10000))``); the same
         text again in the same credit period costs nothing more.
 
         Args:

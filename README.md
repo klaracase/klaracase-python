@@ -106,7 +106,7 @@ string. `verified_corpus` means the citation exists in the corpus. It does not s
 a legal claim is correct.
 
 The text must be 50 to 20,000 characters. The check runs in one request and the answer is the
-finished run. It costs `max(2, ceil(characters / 5000))` credits. Checking the same text again in
+finished run. It costs `max(5, ceil(characters / 10000))` credits (5 credits up to 50,000 characters; 5 credits at the 20,000-character paste cap). Checking the same text again in
 the same credit period costs 0. Offsets are Unicode code point offsets into the exact string you sent.
 `finding.excerpt(text)` slices them for you.
 
@@ -191,7 +191,7 @@ empty page, and at 10 pages (search) or 20 pages (citation graph), which is all 
 
 Credits: paging the same query within a credit period costs no extra credits. A changed query,
 filter or mode is a new charge. Check `credits` on each response. Each page is still one request,
-so it counts against your rate limit and your daily row cap. The citation graph costs 2 credits
+so it counts against your rate limit and your daily row cap. The citation graph costs 3 credits
 for each decision, direction and depth, and its pages cost nothing more.
 
 ## Errors
@@ -326,13 +326,15 @@ logging setup, use the logger name `klaracase`.
 
 ### Plan credits
 
-Search, `decisions.get` and `norms.get` cost 1 credit each. `decisions.citations` costs 2. A data
-package costs 5. A citation check costs from 2 credits, by length. Corpus calls, uploads and reads
+Search costs 1 credit. `decisions.get` costs 2 credits. `norms.get` is free within the daily
+statute allowance. `decisions.citations` costs 3. A data package costs 1 credit per decision (up
+to 10 for 10 decisions). A citation check costs `max(5, ceil(characters / 10000))` credits (from
+5 credits). Corpus calls, uploads and reads
 of a stored run are free. Every answer has `credits` with `metered`, `cost` and
 `credits_remaining`. `credits` is always an object, so `result.credits.cost` is safe to read; its
 fields are `None` when the account is not metered.
 
-Credits renew per credit period: the UTC calendar month for free organizations, the paid billing period for subscribers. Unused credits do not roll over.
+Credits renew per paid billing period for subscribers; Free starter credits are granted once for 30 days and do not renew. Unused credits do not roll over.
 
 `credits.cost` counts the plan credits and the API budget together. `credits.credits_remaining`
 is the plan credits left in the credit period. It never counts the API budget.
