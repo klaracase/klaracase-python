@@ -62,14 +62,16 @@ Other calls:
 ```python
 import datetime
 
-client.search("§ 266 StGB Untreue")  # statutes and decisions together
+client.search("§ 266 StGB Untreue", types=["laws", "decisions", "guidance"])  # cross-type search
 decision = client.decisions.get("1 StR 185/01", section="Leitsatz")
 print(decision.ecli, decision.document_type)
 graph = client.decisions.citations(decision.id, direction="incoming")
-norm = client.norms.get("§ 535 BGB")
+norm = client.norms.get("§ 535 BGB", as_of="2026-01-01")
+guidance = client.guidance.get("R 4.5 EStR")
+room = client.research_rooms.create("Wann darf gekündigt werden?", confirmed=False)
 package = client.datapackages.create([decision.id], full_text=False)
 coverage = client.corpus.coverage(top=5)  # free
-facets = client.corpus.facets("court_name", prefix="BGH")  # free
+facets = client.corpus.facets("issuer", prefix="B")  # free
 recent = client.decisions.search("Untreue", date_from=datetime.date(2020, 1, 1))
 ```
 
@@ -468,8 +470,8 @@ two ways.
    It accepts the same API token as a Bearer token (`Authorization: Bearer <token>`). This is the
    way for the OpenAI Agents SDK, for LangChain with `langchain-mcp-adapters`, and for CrewAI.
 2. Use `klaracase.agents`. It needs no extra package. It gives you tool definitions and a
-   dispatcher for five tools: `search_decisions`, `get_decision`, `get_norm`, `check_citations`
-   and `cross_type_search`.
+   dispatcher for seven tools: `search_decisions`, `cross_type_search`, `get_decision`, `get_norm`,
+   `check_citations`, `get_guidance` and `create_research_room`.
 
 ```python
 from klaracase.agents import dispatch, tool_definitions

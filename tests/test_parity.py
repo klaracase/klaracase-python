@@ -19,6 +19,8 @@ RESOURCES = [
     ("CitationChecks", "citation_checks"),
     ("CitationCheckDocuments", "citation_check_documents"),
     ("Corpus", "corpus"),
+    ("GuidanceResource", "guidance"),
+    ("ResearchRooms", "research_rooms"),
 ]
 CLIENT_ONLY_SYNC = {"close", "__enter__", "__exit__"}
 CLIENT_ONLY_ASYNC = {"aclose", "__aenter__", "__aexit__"}
@@ -37,6 +39,8 @@ THE_TWELVE = {
     "CitationCheckDocuments.get",
     "Corpus.coverage",
     "Corpus.facets",
+    "GuidanceResource.get",
+    "ResearchRooms.create",
 }
 
 

@@ -22,11 +22,13 @@ from klaracase import (
     DocumentFailedError,
     DocumentTimeoutError,
     ForbiddenError,
+    Guidance,
     InsufficientCreditsError,
     Klaracase,
     KlaracaseError,
     KlaracaseTimeoutError,
     RateLimitError,
+    ResearchRoom,
     TransportError,
     ValidationError,
 )
@@ -281,3 +283,118 @@ def test_token_is_never_in_an_error_message() -> None:
         client_for(server).corpus.coverage()
     assert TOKEN not in str(caught.value)
     assert TOKEN not in repr(caught.value.__dict__)
+
+
+def async_client_for(server: MockServer, **kwargs: Any) -> AsyncKlaracase:
+    kwargs.setdefault("sleep", lambda _s: asyncio.sleep(0))
+    return AsyncKlaracase(
+        TOKEN,
+        base_url=BASE,
+        http_client=httpx2.AsyncClient(transport=server.transport()),
+        **kwargs,
+    )
+
+
+def test_guidance_get_sync_and_async() -> None:
+    server = serve(ok("guidance.show.json"), ok("guidance.show.json"))
+    client = client_for(server)
+    ref = "BMF/2026/01/15"
+    guidance = client.guidance.get(ref, section="R 4.5", max_chars=1200)
+    assert isinstance(guidance, Guidance)
+    assert guidance.id == "01a1af08-3e92-7003-a911-da35965dec12"
+    assert guidance.title == "Einkommensteuer-Richtlinien 2012"
+    assert guidance.section is not None
+    assert guidance.section.anchor == "R 4.5"
+    assert server.requests[0].method == "GET"
+    assert server.requests[0].path == "/guidance/BMF%2F2026%2F01%2F15"
+    assert server.requests[0].query_map() == {"section": "R 4.5", "max_chars": "1200"}
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            res = await async_client.guidance.get("R 4.5 EStR")
+            assert isinstance(res, Guidance)
+            assert res.id == "01a1af08-3e92-7003-a911-da35965dec12"
+
+    asyncio.run(run_async())
+    assert server.requests[1].path == "/guidance/R%204.5%20EStR"
+
+
+def test_research_rooms_create_sync_and_async() -> None:
+    server = serve(ok("research-rooms.store.json"), ok("research-rooms.store.json"))
+    client = client_for(server)
+    room = client.research_rooms.create(
+        "Wann darf gekündigt werden?",
+        sources=["VIII ZR 45/19", "§ 573 BGB"],
+        connections=[{"from_": "VIII ZR 45/19", "to": "§ 573 BGB", "kind": "applies_norm"}],
+        confirmed=False,
+    )
+    assert isinstance(room, ResearchRoom)
+    assert room.status == "preview"
+    assert room.counts is not None
+    assert room.counts.decisions == 2
+    assert server.requests[0].method == "POST"
+    assert server.requests[0].path == "/research-rooms"
+    req_body = server.requests[0].json()
+    assert req_body["question"] == "Wann darf gekündigt werden?"
+    assert req_body["sources"] == ["VIII ZR 45/19", "§ 573 BGB"]
+    assert req_body["connections"] == [
+        {"from": "VIII ZR 45/19", "to": "§ 573 BGB", "kind": "applies_norm"}
+    ]
+    assert req_body["confirmed"] is False
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            res = await async_client.research_rooms.create(
+                "Frage?",
+                confirmed=True,
+            )
+            assert isinstance(res, ResearchRoom)
+
+    asyncio.run(run_async())
+    assert server.requests[1].json()["confirmed"] is True
+
+
+def test_search_with_types_sync_and_async() -> None:
+    server = serve(ok("search.json"), ok("search.json"))
+    client = client_for(server)
+    res = client.search("Untreue", types=["guidance", "laws"])
+    assert res.sections is not None
+    assert server.requests[0].query_map() == {"query": "Untreue", "types[]": ["guidance", "laws"]}
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.search("Untreue", types=["decisions"])
+
+    asyncio.run(run_async())
+    assert server.requests[1].query_map() == {"query": "Untreue", "types[]": ["decisions"]}
+
+
+def test_norms_get_with_as_of_sync_and_async() -> None:
+    server = serve(ok("norms.show.json"), ok("norms.show.json"))
+    client = client_for(server)
+    res = client.norms.get("§ 535 BGB", as_of="2026-01-01")
+    assert res.reference == "§ 535 BGB"
+    assert server.requests[0].query_map() == {"as_of": "2026-01-01"}
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.norms.get("§ 535 BGB", as_of="2025-06-01")
+
+    asyncio.run(run_async())
+    assert server.requests[1].query_map() == {"as_of": "2025-06-01"}
+
+
+def test_corpus_facets_guidance_fields_sync_and_async() -> None:
+    server = serve(ok("corpus.facets.json"), ok("corpus.facets.json"), ok("corpus.facets.json"))
+    client = client_for(server)
+    client.corpus.facets("issuer")
+    assert server.requests[0].path == "/corpus/facets/issuer"
+    client.corpus.facets("guidance_kind")
+    assert server.requests[1].path == "/corpus/facets/guidance_kind"
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.corpus.facets("subject_area")
+
+    asyncio.run(run_async())
+    assert server.requests[2].path == "/corpus/facets/subject_area"

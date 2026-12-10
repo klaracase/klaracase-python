@@ -33,7 +33,7 @@ from .errors import (
     RateLimitError,
     TokenLimitReachedError,
 )
-from .types import Branch, CitedStatute, DocumentType, NormJurisdiction, SearchMode
+from .types import Branch, CitedStatute, DocumentType, NormJurisdiction, SearchMode, SearchType
 from .types import SearchJurisdiction as _SearchJurisdiction
 
 if TYPE_CHECKING:
@@ -142,6 +142,11 @@ _TOOLS: tuple[_Tool, ...] = (
             ),
             **_COURT_FILTERS,
             "limit": _integer("Most results per section. Default 5, maximum 10.", minimum=1),
+            "types": {
+                "type": "array",
+                "items": {"type": "string", "enum": _enum(SearchType)},
+                "description": "Sections to search. Default all three.",
+            },
         },
         required=("query",),
     ),
@@ -180,6 +185,7 @@ _TOOLS: tuple[_Tool, ...] = (
             "jurisdiction": _choice(
                 "DE or EU. Only used when the abbreviation is ambiguous.", NormJurisdiction
             ),
+            "as_of": _string(f"Optional date for the norm version. {_DATE}"),
         },
         required=("reference",),
     ),
@@ -201,6 +207,85 @@ _TOOLS: tuple[_Tool, ...] = (
         },
         required=(),
     ),
+    _Tool(
+        name="get_guidance",
+        description=(
+            "Read one German administrative guidance text by its citation, for example a BMF "
+            "letter or 'R 4.5 EStR'. Costs 1 credit."
+        ),
+        target="guidance.get",
+        properties={
+            "reference": _string(
+                "The guidance citation, for example a BMF letter or 'R 4.5 EStR'."
+            ),
+            "section": _string(
+                "Optional anchor inside a set, for example 'R 4.5' or 'Abschn. 3.1'."
+            ),
+            "max_chars": _integer(
+                "Maximum characters of text to return. Default 40000, minimum 500.",
+                minimum=500,
+            ),
+        },
+        required=("reference",),
+    ),
+    _Tool(
+        name="create_research_room",
+        description=(
+            "Create a research room or request a preview on a legal question. Call first with "
+            "confirmed false for a preview of counts, what was dropped and the price. Call again "
+            "with confirmed true only after the user agrees to the preview."
+        ),
+        target="research_rooms.create",
+        properties={
+            "question": _string("The user's question the room answers, 3 to 500 characters."),
+            "sources": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "1 to 40 sources of the room: decisions, norms and guidance texts.",
+            },
+            "name": _string("Optional title typed for the room."),
+            "connections": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "from": _string("One of the sources as passed."),
+                        "to": _string("Another source as passed."),
+                        "kind": _string(
+                            "cites, follows, departs_from, same_line, applies_norm or cites_norm."
+                        ),
+                        "reason_code": _string("Optional reason code."),
+                    },
+                    "required": ["from", "to", "kind"],
+                },
+                "description": "At most 120 connections you found meaningful.",
+            },
+            "order": _string("How the room orders its sources: time, court or group."),
+            "groups": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": _string("A short slug for the group."),
+                        "lead": _string("The leading member source."),
+                        "members": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Sources of the room.",
+                        },
+                    },
+                    "required": ["id", "members"],
+                },
+                "description": "Optional lines of case law, at most 12.",
+            },
+            "curate": _string("passed (default) or auto."),
+            "confirmed": {
+                "type": "boolean",
+                "description": "false (default) for a preview; true to store the room.",
+            },
+        },
+        required=("question",),
+    ),
 )
 
 _BY_NAME = {tool.name: tool for tool in _TOOLS}
@@ -214,8 +299,9 @@ def tool_definitions(
     """Return tool definitions for an LLM provider.
 
     Args:
-        names: Which tools. ``None`` returns all five: ``search_decisions``, ``get_decision``,
-            ``get_norm``, ``check_citations`` and ``cross_type_search``.
+        names: Which tools. ``None`` returns all seven: ``search_decisions``,
+            ``cross_type_search``, ``get_decision``, ``get_norm``, ``check_citations``,
+            ``get_guidance`` and ``create_research_room``.
         format: ``"anthropic"`` gives ``{"name", "description", "input_schema"}``. ``"openai"``
             gives ``{"type": "function", "function": {"name", "description", "parameters"}}``.
             ``"json_schema"`` gives ``{"name", "description", "parameters"}``.

@@ -63,12 +63,17 @@ __all__ = [
     "DocumentErrorCode",
     "DocumentStatus",
     "DocumentType",
+    "DroppedConnection",
     "EdgeAccounting",
     "Evidence",
     "Extraction",
     "FacetField",
     "FacetType",
     "Finding",
+    "Guidance",
+    "GuidanceLinks",
+    "GuidanceSection",
+    "GuidanceVersion",
     "InstanceMix",
     "Jurisdiction",
     "LawCoverage",
@@ -86,16 +91,25 @@ __all__ = [
     "Qualifier",
     "QueryExpansion",
     "ReasonCount",
+    "ResearchRoom",
+    "ResearchRoomAllowance",
+    "ResearchRoomConnection",
+    "ResearchRoomCounts",
+    "ResearchRoomGroup",
+    "ResearchRoomOrganization",
+    "ResearchRoomPrice",
     "Response",
     "ResponseMeta",
     "RunStatus",
     "SearchHit",
     "SearchJurisdiction",
     "SearchMode",
+    "SearchType",
     "SectionTotal",
     "SectionTotals",
     "Sections",
     "Snippet",
+    "StatuteAllowance",
     "ToolCall",
     "UniqueCitation",
     "Verdict",
@@ -125,9 +139,19 @@ CitationDepth = Literal[1, 2]
 SearchJurisdiction = Literal["DE", "EU", "XI"]
 """Narrows the laws section of the cross-type search."""
 
+SearchType = Literal["laws", "decisions", "guidance"]
+
 NormJurisdiction = Literal["DE", "EU"]
 FacetField = Literal[
-    "court_name", "court_branch", "document_type", "jurisdiction", "law_type", "cited_norms"
+    "court_name",
+    "court_branch",
+    "document_type",
+    "jurisdiction",
+    "law_type",
+    "cited_norms",
+    "issuer",
+    "guidance_kind",
+    "subject_area",
 ]
 FacetType = Literal["decision", "law"]
 
@@ -278,6 +302,8 @@ class Credits(Model):
     cost: int | None = None
     credits_remaining: int | None = None
     api_budget: ApiBudget | None = None
+    included: bool | None = None
+    covered_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -345,6 +371,8 @@ class SearchHit(Model):
     abbreviation: str | None = None
     law_type: str | None = None
     jurisdiction: Jurisdiction | str | None = None
+    corpus_url: str | None = None
+    source_url: str | None = None
     fortgeltung_checked: bool | None = None
     fortgeltung_note: str | None = None
     confidence: Confidence | str | None = None
@@ -407,6 +435,7 @@ class DecisionSearch(Response):
 class Sections(Model):
     laws: list[SearchHit] = _field(default_factory=list[SearchHit])
     decisions: list[SearchHit] = _field(default_factory=list[SearchHit])
+    guidance: list[SearchHit] = _field(default_factory=list[SearchHit])
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -422,6 +451,7 @@ class SectionTotal(Model):
 class SectionTotals(Model):
     laws: SectionTotal | None = None
     decisions: SectionTotal | None = None
+    guidance: SectionTotal | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -466,6 +496,9 @@ class Decision(Response):
     aktenzeichen: str | None = None
     court: str | None = None
     date: str | None = None
+    fundstelle: str | None = None
+    corpus_url: str | None = None
+    source_url: str | None = None
     jurisdiction: Jurisdiction | str | None = None
     metadata: DecisionMetadata | None = None
     fortgeltung_checked: bool | None = None
@@ -577,12 +610,23 @@ class Qualifier(Model):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class StatuteAllowance(Model):
+    remaining: int | None = None
+    cap: int | None = None
+    resets_at: str | None = None
+    scope: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class NormVersion(Model):
     id: str | None = None
     last_amendment_date: str | None = None
     last_amendment_date_basis: str | None = None
     source_fetched_at: str | None = None
     source_last_seen_at: str | None = None
+    as_of: str | None = None
+    text_held_from: str | None = None
+    text_held_until: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -612,12 +656,14 @@ class Norm(Response):
 
     reference: str
     requested_reference: str | None = None
+    corpus_url: str | None = None
     law: NormLaw | None = None
     norm: NormBody | None = None
     requested_qualifiers: list[Qualifier] = _field(default_factory=list[Qualifier])
     version: NormVersion | None = None
     neighbours: Neighbours | None = None
     links: NormLinks | None = None
+    statutes: StatuteAllowance | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -909,6 +955,143 @@ class LawCoverage(Model):
     note: str | None = None
     eu: list[str] = _field(default_factory=list[str])
     international: list[str] = _field(default_factory=list[str])
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GuidanceSection(Model):
+    anchor: str | None = None
+    title: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GuidanceVersion(Model):
+    id: str | None = None
+    source_fetched_at: str | None = None
+    text_held_from: str | None = None
+    text_held_until: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GuidanceLinks(Model):
+    self_url: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Guidance(Response):
+    """Answer of ``GET /guidance/{reference}``."""
+
+    id: str
+    artifact_type: str | None = None
+    requested_reference: str | None = None
+    fundstelle: str | None = None
+    title: str | None = None
+    abbreviation: str | None = None
+    issuer: str | None = None
+    guidance_kind: str | None = None
+    issued_at: str | None = None
+    reference_number: str | None = None
+    gazette_cite: str | None = None
+    subject_area: str | None = None
+    subject_area_label: str | None = None
+    valid_from: str | None = None
+    lifecycle: Lifecycle | str | None = None
+    lifecycle_basis: str | None = None
+    supersedes: str | None = None
+    superseded_by: str | None = None
+    source_url: str | None = None
+    corpus_url: str | None = None
+    attribution: str | None = None
+    scope: str | None = None
+    section: GuidanceSection | None = None
+    text: str | None = None
+    text_length: int | None = None
+    truncated: bool | None = None
+    version: GuidanceVersion | None = None
+    links: GuidanceLinks | None = None
+
+
+ResearchRoomConnection = TypedDict(
+    "ResearchRoomConnection",
+    {
+        "from": str,
+        "from_": str,
+        "to": str,
+        "kind": str,
+        "reason_code": str,
+    },
+    total=False,
+)
+
+
+class ResearchRoomGroup(TypedDict, total=False):
+    id: str
+    lead: str | None
+    members: Sequence[str]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResearchRoomOrganization(Model):
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResearchRoomCounts(Model):
+    sources_passed: int | None = None
+    decisions: int | None = None
+    norms: int | None = None
+    guidance: int | None = None
+    sources_dropped: int | None = None
+    connections_passed: int | None = None
+    connections_kept: int | None = None
+    connections_dropped: int | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DroppedConnection(Model):
+    reason: str | None = None
+    count: int | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResearchRoomAllowance(Model):
+    included: int | None = None
+    used: int | None = None
+    left: int | None = None
+    period: str | None = None
+    next_room_credits: int | None = None
+    price_after: int | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResearchRoomPrice(Model):
+    credits: int | None = None
+    covered_by_plan: bool | None = None
+    already_held: bool | None = None
+    sources_included: bool | None = None
+    allowance: ResearchRoomAllowance | None = None
+    says: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResearchRoom(Response):
+    """Answer of ``POST /research-rooms`` (both preview and stored shapes)."""
+
+    status: str | None = None
+    organization: ResearchRoomOrganization | None = None
+    question: str | None = None
+    name: str | None = None
+    counts: ResearchRoomCounts | None = None
+    dropped_connections: list[DroppedConnection] = _field(default_factory=list[DroppedConnection])
+    unknown_sources: list[str] = _field(default_factory=list[str])
+    not_room_sources: list[str] = _field(default_factory=list[str])
+    price: ResearchRoomPrice | None = None
+    next_step: str | None = None
+    room_url: str | None = None
+    room_id: str | None = None
+    created: bool | None = None
+    paid_with: str | None = None
+    allowance: ResearchRoomAllowance | None = None
+    failure: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

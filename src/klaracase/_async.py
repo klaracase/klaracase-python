@@ -46,11 +46,16 @@ from .types import (
     DocumentType,
     FacetField,
     FacetType,
+    Guidance,
     Norm,
     NormJurisdiction,
+    ResearchRoom,
+    ResearchRoomConnection,
+    ResearchRoomGroup,
     Response,
     SearchJurisdiction,
     SearchMode,
+    SearchType,
 )
 
 T = TypeVar("T", bound=Response)
@@ -113,6 +118,8 @@ class AsyncKlaracase:
         self.citation_checks = CitationChecks(self)
         self.citation_check_documents = CitationCheckDocuments(self)
         self.corpus = Corpus(self)
+        self.guidance = GuidanceResource(self)
+        self.research_rooms = ResearchRooms(self)
 
     def __repr__(self) -> str:
         return (
@@ -227,6 +234,7 @@ class AsyncKlaracase:
         cited_statutes: Sequence[CitedStatute | str] | None = None,
         limit: int | None = None,
         bridge: bool | None = None,
+        types: Sequence[SearchType | str] | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -249,6 +257,7 @@ class AsyncKlaracase:
             limit: Maximum results per section (default 5, capped at 10 by the server).
             bridge: Whether the server may add curated legal-register terms to your query
                 (default true). False searches your literal query.
+            types: Sections to search, for example ``["guidance"]``. Default all three.
             timeout: Seconds or a ``Timeout`` for this call only.
             extra_headers: Extra headers for this call only.
             extra_query: Extra query parameters for this call only.
@@ -267,6 +276,7 @@ class AsyncKlaracase:
                 cited_statutes=cited_statutes,
                 limit=limit,
                 bridge=bridge,
+                types=types,
             ),
             request_options(timeout, extra_headers, extra_query),
         )
@@ -537,6 +547,7 @@ class Norms:
         reference: str,
         *,
         jurisdiction: NormJurisdiction | None = None,
+        as_of: str | datetime.date | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -546,12 +557,13 @@ class Norms:
         Args:
             reference: The citation, for example ``§ 535 BGB`` or ``Art. 6 DSGVO``.
             jurisdiction: ``DE`` or ``EU``. Only read when the abbreviation is ambiguous.
+            as_of: Optional consolidation date, for example YYYY-MM-DD or a date.
             timeout: Seconds or a ``Timeout`` for this call only.
             extra_headers: Extra headers for this call only.
             extra_query: Extra query parameters for this call only.
         """
         return await self._client._execute(
-            ops.norm_get(reference, jurisdiction=jurisdiction),
+            ops.norm_get(reference, jurisdiction=jurisdiction, as_of=as_of),
             request_options(timeout, extra_headers, extra_query),
         )
 
@@ -639,8 +651,9 @@ class CitationChecks:
         """Check the citations in a text or in a ready upload (``POST /citation-checks``).
 
         The answer is the finished run. Check ``status`` before you trust ``findings``: a run
-        can end ``rejected`` or ``failed``. The price is by length, from 5 credits (``max(5, ceil(characters / 10000))``); the same
-        text again in the same credit period costs nothing more.
+        can end ``rejected`` or ``failed``. The price is by length, from 5 credits
+        (``max(5, ceil(characters / 10000))``); the same text again in the same credit period
+        costs nothing more.
 
         Args:
             text: The German legal text, 50 to 20000 characters. It must show at least two of five
@@ -852,7 +865,8 @@ class Corpus:
 
         Args:
             field: The field to count: ``court_name``, ``court_branch``, ``document_type``,
-                ``jurisdiction``, ``law_type`` or ``cited_norms``.
+                ``jurisdiction``, ``law_type``, ``cited_norms``, ``issuer``, ``guidance_kind`` or
+                ``subject_area``.
             type: Restrict the counts to ``decision`` or ``law``. Ignored for ``cited_norms``.
             norm: Required with ``field="cited_norms"``, ignored otherwise: the norm whose
                 family to list, for example ``§ 543 BGB``. It is echoed back.
@@ -863,5 +877,91 @@ class Corpus:
         """
         return await self._client._execute(
             ops.corpus_facets(field, type=type, norm=norm, prefix=prefix),
+            request_options(timeout, extra_headers, extra_query),
+        )
+
+
+class GuidanceResource:
+    """Administrative guidance: ``client.guidance``."""
+
+    def __init__(self, client: AsyncKlaracase) -> None:
+        self._client = client
+
+    async def get(
+        self,
+        reference: str,
+        *,
+        section: str | None = None,
+        max_chars: int | None = None,
+        timeout: float | Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        extra_query: Mapping[str, str | int | bool] | None = None,
+    ) -> Guidance:
+        """Read one German administrative guidance text (``GET /guidance/{reference}``).
+
+        Args:
+            reference: The guidance citation, for example a BMF letter or ``R 4.5 EStR``.
+            section: Optional anchor inside a set, e.g. ``R 4.5`` or ``Abschn. 3.1``.
+            max_chars: Maximum characters of text to return (default 40000, minimum 500).
+            timeout: Seconds or a ``Timeout`` for this call only.
+            extra_headers: Extra headers for this call only.
+            extra_query: Extra query parameters for this call only.
+        """
+        return await self._client._execute(
+            ops.guidance_get(reference, section=section, max_chars=max_chars),
+            request_options(timeout, extra_headers, extra_query),
+        )
+
+
+class ResearchRooms:
+    """Research rooms: ``client.research_rooms``."""
+
+    def __init__(self, client: AsyncKlaracase) -> None:
+        self._client = client
+
+    async def create(
+        self,
+        question: str,
+        *,
+        sources: Sequence[str] | None = None,
+        name: str | None = None,
+        connections: Sequence[ResearchRoomConnection | Mapping[str, Any]] | None = None,
+        order: str | None = None,
+        groups: Sequence[ResearchRoomGroup | Mapping[str, Any]] | None = None,
+        curate: str | None = None,
+        confirmed: bool | None = None,
+        timeout: float | Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        extra_query: Mapping[str, str | int | bool] | None = None,
+    ) -> ResearchRoom:
+        """Create a research room or request a preview (``POST /research-rooms``).
+
+        Call first with ``confirmed=False`` (the default) for a preview of counts, what was
+        dropped and the price. Call again with ``confirmed=True`` to store the room.
+
+        Args:
+            question: The user's question the room answers (3 to 500 characters).
+            sources: 1 to 40 sources of the room (decisions, norms and guidance texts).
+            name: Optional title the user typed for the room.
+            connections: At most 120 connections you found meaningful.
+            order: Optional: how the room orders its sources.
+            groups: Optional, at most 12 lines of case law.
+            curate: "passed" (default) or "auto".
+            confirmed: false (default) for a preview; true to store the room.
+            timeout: Seconds or a ``Timeout`` for this call only.
+            extra_headers: Extra headers for this call only.
+            extra_query: Extra query parameters for this call only.
+        """
+        return await self._client._execute(
+            ops.research_rooms_create(
+                question,
+                sources=sources,
+                name=name,
+                connections=connections,
+                order=order,
+                groups=groups,
+                curate=curate,
+                confirmed=confirmed,
+            ),
             request_options(timeout, extra_headers, extra_query),
         )

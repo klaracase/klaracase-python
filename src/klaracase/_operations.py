@@ -31,11 +31,14 @@ from .types import (
     DocumentType,
     FacetField,
     FacetType,
+    Guidance,
     Norm,
     NormJurisdiction,
+    ResearchRoom,
     Response,
     SearchJurisdiction,
     SearchMode,
+    SearchType,
 )
 
 
@@ -118,6 +121,7 @@ def cross_type_search(
     cited_statutes: Sequence[CitedStatute | str] | None,
     limit: int | None,
     bridge: bool | None,
+    types: Sequence[SearchType | str] | None = None,
 ) -> Operation[CrossTypeSearch]:
     params = {
         "query": query,
@@ -132,6 +136,7 @@ def cross_type_search(
         "cited_statutes": _string_list("cited_statutes", cited_statutes),
         "limit": limit,
         "bridge": bridge,
+        "types": _string_list("types", types),
     }
     return Operation("GET", "/search", CrossTypeSearch, query=query_pairs(params))
 
@@ -181,13 +186,68 @@ def decision_citations(
     )
 
 
-def norm_get(reference: str, *, jurisdiction: NormJurisdiction | None) -> Operation[Norm]:
+def norm_get(
+    reference: str,
+    *,
+    jurisdiction: NormJurisdiction | None,
+    as_of: str | datetime.date | None = None,
+) -> Operation[Norm]:
     return Operation(
         "GET",
         f"/norms/{quote_segment(reference)}",
         Norm,
-        query=query_pairs({"jurisdiction": jurisdiction}),
+        query=query_pairs({"jurisdiction": jurisdiction, "as_of": iso_date("as_of", as_of)}),
     )
+
+
+def guidance_get(
+    reference: str,
+    *,
+    section: str | None = None,
+    max_chars: int | None = None,
+) -> Operation[Guidance]:
+    return Operation(
+        "GET",
+        f"/guidance/{quote_segment(reference)}",
+        Guidance,
+        query=query_pairs({"section": section, "max_chars": max_chars}),
+    )
+
+
+def _normalize_connection(conn: Mapping[str, Any]) -> dict[str, Any]:
+    c = dict(conn)
+    if "from_" in c and "from" not in c:
+        c["from"] = c.pop("from_")
+    return c
+
+
+def research_rooms_create(
+    question: str,
+    *,
+    sources: Sequence[str] | None = None,
+    name: str | None = None,
+    connections: Sequence[Mapping[str, Any]] | None = None,
+    order: str | None = None,
+    groups: Sequence[Mapping[str, Any]] | None = None,
+    curate: str | None = None,
+    confirmed: bool | None = None,
+) -> Operation[ResearchRoom]:
+    body: dict[str, Any] = {"question": question}
+    if sources is not None:
+        body["sources"] = list(_string_list("sources", sources) or [])
+    if name is not None:
+        body["name"] = name
+    if connections is not None:
+        body["connections"] = [_normalize_connection(c) for c in connections]
+    if order is not None:
+        body["order"] = order
+    if groups is not None:
+        body["groups"] = [dict(g) for g in groups]
+    if curate is not None:
+        body["curate"] = curate
+    if confirmed is not None:
+        body["confirmed"] = confirmed
+    return Operation("POST", "/research-rooms", ResearchRoom, json_body=body)
 
 
 def datapackage_create(

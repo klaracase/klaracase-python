@@ -28,6 +28,8 @@ TARGETS = {
     "get_decision": "decisions.get",
     "get_norm": "norms.get",
     "check_citations": "citation_checks.create",
+    "get_guidance": "guidance.get",
+    "create_research_room": "research_rooms.create",
 }
 
 
@@ -51,13 +53,15 @@ def method_of(client: Klaracase | AsyncKlaracase, target: str) -> Any:
     return obj
 
 
-def test_all_five_tools_in_a_fixed_order() -> None:
+def test_all_seven_tools_in_a_fixed_order() -> None:
     assert [d["name"] for d in tool_definitions()] == [
         "search_decisions",
         "cross_type_search",
         "get_decision",
         "get_norm",
         "check_citations",
+        "get_guidance",
+        "create_research_room",
     ]
     assert tuple(TARGETS) == TOOL_NAMES
 
@@ -149,6 +153,26 @@ def test_dispatch_keeps_umlauts_unescaped() -> None:
     text = dispatch(client_for(server), "get_norm", {"reference": "§ 535 BGB"})
     assert "\\u" not in text
     assert "§" in text
+
+
+def test_dispatch_get_guidance() -> None:
+    server = serve(example("guidance.show"))
+    text = dispatch(client_for(server), "get_guidance", {"reference": "R 4.5 EStR"})
+    body = json.loads(text)
+    assert body["id"] == "01a1af08-3e92-7003-a911-da35965dec12"
+    assert "api_version" not in body
+
+
+def test_dispatch_create_research_room() -> None:
+    server = serve(example("research-rooms.store"))
+    text = dispatch(
+        client_for(server),
+        "create_research_room",
+        {"question": "Wann darf der Vermieter wegen Eigenbedarfs kündigen?", "confirmed": False},
+    )
+    body = json.loads(text)
+    assert body["status"] == "preview"
+    assert "api_version" not in body
 
 
 def test_get_decision_defaults_max_chars_to_4000_and_respects_a_choice() -> None:

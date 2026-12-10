@@ -16,13 +16,16 @@ from klaracase import (
     AsyncKlaracase,
     CitationCheck,
     Credits,
+    CrossTypeSearch,
     Decision,
     DecisionSearch,
     Finding,
+    Guidance,
     Klaracase,
     KlaracaseError,
     Norm,
     RateLimitError,
+    ResearchRoom,
     SearchHit,
     Timeout,
 )
@@ -58,10 +61,29 @@ def sync_usage(client: Klaracase, text: str) -> None:
     assert_type(decision.ecli, str | None)
     assert_type(decision.available_sections, list[str])
 
-    norm = client.norms.get("§ 535 BGB")
+    norm = client.norms.get("§ 535 BGB", as_of="2026-01-01")
     assert_type(norm, Norm)
     if norm.norm is not None:
         assert_type(norm.norm.text, str | None)
+
+    guidance = client.guidance.get("R 4.5 EStR", section="R 4.5", max_chars=1000)
+    assert_type(guidance, Guidance)
+    assert_type(guidance.id, str)
+    assert_type(guidance.text, str | None)
+
+    room = client.research_rooms.create(
+        "Wann darf gekündigt werden?",
+        sources=["VIII ZR 45/19", "§ 573 BGB"],
+        connections=[{"from_": "VIII ZR 45/19", "to": "§ 573 BGB", "kind": "applies_norm"}],
+        confirmed=False,
+    )
+    assert_type(room, ResearchRoom)
+    assert_type(room.status, str | None)
+
+    search_res = client.search("Untreue", types=["guidance"])
+    assert_type(search_res, CrossTypeSearch)
+    facets = client.corpus.facets("issuer")
+    assert_type(facets.field, str)
 
     run = client.citation_checks.create(text=text, reference_date=datetime.date(2026, 10, 1))
     assert_type(run, CitationCheck)
@@ -108,6 +130,10 @@ async def async_usage(client: AsyncKlaracase) -> None:
         assert_type(page, DecisionSearch)
     run = await client.citation_checks.create(text="x" * 60)
     assert_type(run.findings, list[Finding])
+    g = await client.guidance.get("R 4.5 EStR")
+    assert_type(g, Guidance)
+    r = await client.research_rooms.create("Frage?", confirmed=True)
+    assert_type(r, ResearchRoom)
     await client.aclose()
 
 

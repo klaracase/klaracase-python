@@ -7,6 +7,14 @@ All notable changes to this project go in this file. The format follows
 
 ### Added
 
+- API release 0.122.0:
+  - New `client.guidance` resource (`GuidanceResource`) with `get(reference, *, section=None, max_chars=None)` (sync & async) for German administrative guidance (`GET /guidance/{reference}`). Percent-encodes reference as one path segment. Typed response model `Guidance`.
+  - New `client.research_rooms` resource (`ResearchRooms`) with `create(question, *, sources=None, name=None, connections=None, order=None, groups=None, curate=None, confirmed=None)` (sync & async) for research rooms (`POST /research-rooms`). Body connections accept `from_` or `from`. Typed response model `ResearchRoom` covering preview and stored shapes.
+  - Cross-type search `client.search` (`GET /search`): added optional `types: Sequence[str] | None = None` serialized as `types[]=...`. Added optional `guidance` section to `CrossTypeSearch.sections` and `section_totals`.
+  - Norms `client.norms.get` (`GET /norms/{reference}`): added optional `as_of: str | None = None` query parameter. Added `statutes` allowance to `Norm`.
+  - Corpus facets `client.corpus.facets` (`GET /corpus/facets/{field}`): added `issuer`, `guidance_kind`, and `subject_area` to `FacetField`.
+  - Agent tools (`klaracase.agents`): added `get_guidance` and `create_research_room` tools, added `types` to `cross_type_search`, and added `as_of` to `get_norm`.
+  - Synced contract fixtures from `sdks/_contract/` (`CONTRACT.md` and `examples/*.json` including `guidance.show.json` and `research-rooms.store.json`).
 - `Klaracase` and `AsyncKlaracase` clients for the Klaracase REST API v1 (API release 0.96.0).
 - Resource groups for decisions, cross-type search, norms, data packages, citation checks,
   citation check documents and corpus.
