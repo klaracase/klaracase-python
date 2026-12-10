@@ -11,7 +11,7 @@ is not a claim that the citation is fabricated.
 - Sync client `Klaracase` and async client `AsyncKlaracase`.
 - One runtime dependency: `httpx2`. Python 3.11 or newer.
 - Typed requests and typed responses (frozen dataclasses). Unknown response keys are kept.
-- API reference: https://klaracase.de/docs/api. This client targets API release 0.96.0.
+- API reference: https://klaracase.de/docs/api. This client targets API release 0.122.0.
 
 ## Install
 
@@ -554,7 +554,7 @@ The `repr` of a client never shows the token.
 This SDK follows semantic versioning, with the 0.x rule: until 1.0, a minor version (0.2.0) may
 change the public surface, and a patch version (0.1.1) only fixes bugs. Every change is listed in
 [CHANGELOG.md](CHANGELOG.md). All Klaracase SDKs bump together when the API contract changes. This
-version targets API release 0.96.0. The API itself only adds keys in v1, so a key that is new on
+version targets API release 0.122.0. The API itself only adds keys in v1, so a key that is new on
 the wire shows up in `extra` first and becomes a field in a later minor version.
 
 ## Stability and privacy

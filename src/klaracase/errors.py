@@ -60,6 +60,7 @@ KnownErrorCode = Literal[
     "insufficient_credits",
     "token_limit_reached",
     "volume_cap",
+    "statute_cap",
     "backend_unavailable",
     "service_unavailable",
     "internal_error",
@@ -81,6 +82,9 @@ KnownErrorCode = Literal[
     "norm_family_unavailable",
     "ambiguous_aktenzeichen",
     "ids_unresolved",
+    "sources_unresolved",
+    "curate_auto_unavailable",
+    "room_limit",
     "page_undefined_at_this_depth",
     "text_too_long",
     "not_german_legal_text",
@@ -170,11 +174,11 @@ class KlaracaseError(Exception):
     def retryable(self) -> bool:
         """Whether sending the same request again later can succeed.
 
-        True for a 429 (except the daily ``volume_cap``), a 503 and a transport error. A 402,
-        including ``token_limit_reached``, is never retryable. The client already retried up to
-        ``max_retries`` times before it raised.
+        True for a 429 (except the daily ``volume_cap`` and ``statute_cap``), a 503 and a
+        transport error. A 402, including ``token_limit_reached``, is never retryable. The client
+        already retried up to ``max_retries`` times before it raised.
         """
-        if self.code in {"volume_cap", "token_limit_reached"}:
+        if self.code in {"volume_cap", "statute_cap", "token_limit_reached"}:
             return False
         return self.status in {429, 503} or isinstance(self, TransportError)
 

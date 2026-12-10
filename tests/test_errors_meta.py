@@ -254,3 +254,32 @@ def test_token_limit_reached_survives_pickle() -> None:
     clone = pickle.loads(pickle.dumps(error))
     assert type(clone) is klaracase.TokenLimitReachedError
     assert clone.resets_at == error.resets_at
+
+
+def test_statute_cap_is_never_retried_even_with_short_retry_after() -> None:
+    server = serve(
+        {
+            "status": 429,
+            "headers": {"Retry-After": "1"},
+            "body": {
+                "type": "https://klaracase.de/docs/api/errors#statute_cap",
+                "title": "Daily statute allowance reached",
+                "status": 429,
+                "detail": "The daily statute allowance is used up.",
+                "code": "statute_cap",
+                "scope": "user",
+                "cap": 60,
+                "resets_at": "2026-12-11T00:00:00+01:00",
+                "retry_after_seconds": 1,
+            },
+        }
+    )
+    with pytest.raises(klaracase.RateLimitError) as caught:
+        client_for(server, max_retries=3).norms.get("§ 535 BGB")
+    error = caught.value
+    assert error.status == 429
+    assert error.code == "statute_cap"
+    assert error.retryable is False
+    assert error.extra["cap"] == 60
+    assert error.extra["resets_at"] == "2026-12-11T00:00:00+01:00"
+    assert len(server.requests) == 1

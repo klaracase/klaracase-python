@@ -44,7 +44,7 @@ BACKOFF_CAP_SECONDS = 8.0
 MAX_SLEEP_SECONDS = 30.0
 DETAIL_LIMIT = 1000
 RETRY_STATUSES = frozenset({429, 503})
-NEVER_RETRY_CODES = frozenset({"volume_cap", "token_limit_reached"})
+NEVER_RETRY_CODES = frozenset({"volume_cap", "statute_cap", "token_limit_reached"})
 """Codes the client raises at once, whatever the status. A wait does not help for these."""
 UNKNOWN_CODE = "unknown"
 

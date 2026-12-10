@@ -304,6 +304,7 @@ class Credits(Model):
     api_budget: ApiBudget | None = None
     included: bool | None = None
     covered_by: str | None = None
+    refinements_left: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
