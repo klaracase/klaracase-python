@@ -85,6 +85,16 @@ __all__ = [
     "NormJurisdiction",
     "NormLaw",
     "NormLinks",
+    "NormTreaty",
+    "NormTreatyEdition",
+    "NormTreatyInstrument",
+    "NormTreatyLand",
+    "NormTreatyOtherEdition",
+    "NormTreatyRelatedInstrument",
+    "NormTreatyServedCopy",
+    "NormTreatyStand",
+    "NormTreatyVersion",
+    "NormTreatyWork",
     "NormVersion",
     "Pagination",
     "Progress",
@@ -110,7 +120,16 @@ __all__ = [
     "Sections",
     "Snippet",
     "StatuteAllowance",
+    "TatbestandskatalogEntry",
+    "TatbestandskatalogEntryResponse",
+    "TatbestandskatalogFilters",
+    "TatbestandskatalogSearch",
+    "TatbestandskatalogSource",
     "ToolCall",
+    "TreatyEditionSelectedBy",
+    "TreatyLandStatus",
+    "TreatyPinnedAs",
+    "TreatyReading",
     "UniqueCitation",
     "Verdict",
 ]
@@ -125,14 +144,31 @@ Branch = Literal[
     "patent",
     "unbekannt",
 ]
-"""Gerichtsbarkeit (court branch). It names the court jurisdiction, not the legal subject."""
+"""Gerichtsbarkeit (court branch). It names the court jurisdiction, not the legal subject.
+``patent`` covers the Bundespatentgericht and the EPO Boards of Appeal."""
 
 DocumentType = Literal[
     "Urteil", "Beschluss", "Verfügung", "Sonstige", "Gerichtsbescheid", "Schlussanträge"
 ]
 SearchMode = Literal["keyword", "semantic", "hybrid"]
 CitedStatute = Literal[
-    "StGB", "StPO", "InsO", "DSGVO", "GDPR", "BDSG", "BauGB", "BBauG", "BauNVO", "StVG", "StVO"
+    "StGB",
+    "StPO",
+    "InsO",
+    "DSGVO",
+    "GDPR",
+    "BDSG",
+    "BauGB",
+    "BBauG",
+    "BauNVO",
+    "StVG",
+    "StVO",
+    "FeV",
+    "StVZO",
+    "FZV",
+    "PflVG",
+    "BKatV",
+    "KfzPflVV",
 ]
 CitationDirection = Literal["outgoing", "incoming", "both"]
 CitationDepth = Literal[1, 2]
@@ -191,8 +227,32 @@ DocumentErrorCode = Literal[
 Confidence = Literal["high", "medium", "low"]
 """Bands the relevance of a search row. ``None`` means not measured, never ``low``."""
 
-Lifecycle = Literal["current", "repealed", "unconfirmed"]
-Jurisdiction = Literal["DE", "EU", "XI"]
+Lifecycle = Literal["current", "repealed", "unconfirmed", "superseded"]
+Jurisdiction = Literal[
+    "DE",
+    "EU",
+    "XI",
+    "DE-BB",
+    "DE-BE",
+    "DE-BW",
+    "DE-BY",
+    "DE-HB",
+    "DE-HE",
+    "DE-HH",
+    "DE-MV",
+    "DE-NI",
+    "DE-NW",
+    "DE-RP",
+    "DE-SH",
+    "DE-SL",
+    "DE-SN",
+    "DE-ST",
+    "DE-TH",
+]
+TreatyEditionSelectedBy = Literal["citation", "date", "only_edition_holding_provision"]
+TreatyLandStatus = Literal["official", "lead", "not_found"]
+TreatyPinnedAs = Literal["reference_land", "provision_exception"]
+TreatyReading = Literal["unofficial_consolidated_reading"]
 
 DOCUMENT_TERMINAL_STATUSES = frozenset({"ready", "failed"})
 
@@ -652,6 +712,133 @@ class NormLinks(Model):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyWork(Model):
+    """The interstate treaty work a served Staatsvertrag provision belongs to."""
+
+    key: str | None = None
+    title: str | None = None
+    abbreviation: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyInstrument(Model):
+    """Publishing treaty or amending treaty metadata for an edition."""
+
+    title: str | None = None
+    signed_on: str | None = None
+    signed_note: str | None = None
+    gazette_reference: str | None = None
+    gazette_note: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyStand(Model):
+    """Latest amending treaty reflected in a treaty edition."""
+
+    instrument: str | None = None
+    in_force_from: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyRelatedInstrument(Model):
+    """An amending treaty associated with a treaty edition."""
+
+    title: str | None = None
+    signed: str | None = None
+    in_force_from: str | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyLand(Model):
+    """A participating Land's approval law, in-force date and gazette citation."""
+
+    state_code: str | None = None
+    in_force_from: str | None = None
+    approval: str | None = None
+    gazette_reference: str | None = None
+    notice: str | None = None
+    status: TreatyLandStatus | str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyEdition(Model):
+    """The edition of an interstate treaty from which a provision is served."""
+
+    key: str | None = None
+    label: str | None = None
+    official_title: str | None = None
+    instrument: NormTreatyInstrument | None = None
+    in_force_from: str | None = None
+    in_force_until: str | None = None
+    lifecycle: Lifecycle | str | None = None
+    stand: NormTreatyStand | None = None
+    related_instruments: list[NormTreatyRelatedInstrument] = _field(
+        default_factory=list[NormTreatyRelatedInstrument]
+    )
+    lands: list[NormTreatyLand] = _field(default_factory=list[NormTreatyLand])
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyVersion(Model):
+    """Start and end dates of the served treaty version slice. Wire key ``from`` is ``from_``."""
+
+    from_: str | None = None
+    until: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyOtherEdition(Model):
+    """Another edition of the same treaty work and whether it holds the requested provision."""
+
+    edition: str | None = None
+    label: str | None = None
+    in_force_from: str | None = None
+    in_force_until: str | None = None
+    lifecycle: Lifecycle | str | None = None
+    holds_provision: bool | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreatyServedCopy(Model):
+    """The Land portal copy from which the served interstate treaty text was read."""
+
+    state_code: str | None = None
+    pinned_as: TreatyPinnedAs | str | None = None
+    source_url: str | None = None
+    retrieved_at: str | None = None
+    valid_from: str | None = None
+    valid_to: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NormTreaty(Model):
+    """Interstate treaty (Staatsvertrag) disclosure block on ``GET /norms/{reference}``.
+
+    Present only when the served norm belongs to an interstate treaty. Absent (``None``) on
+    federal and EU norms.
+    """
+
+    key: str | None = None
+    version_key: str | None = None
+    work: NormTreatyWork | None = None
+    edition: NormTreatyEdition | None = None
+    edition_selected_by: TreatyEditionSelectedBy | str | None = None
+    date_used: str | None = None
+    version: NormTreatyVersion | None = None
+    other_editions: list[NormTreatyOtherEdition] = _field(
+        default_factory=list[NormTreatyOtherEdition]
+    )
+    served_copy: NormTreatyServedCopy | None = None
+    reading: TreatyReading | str | None = None
+    reading_notice: str | None = None
+    implementing_laws_note: str | None = None
+    wording_uncertain: bool | None = None
+    wording_note: str | None = None
+    provision_note: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Norm(Response):
     """Answer of ``GET /norms/{reference}``."""
 
@@ -664,7 +851,72 @@ class Norm(Response):
     version: NormVersion | None = None
     neighbours: Neighbours | None = None
     links: NormLinks | None = None
+    treaty: NormTreaty | None = None
     statutes: StatuteAllowance | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TatbestandskatalogEntry(Model):
+    """One KBA Bundeseinheitlicher Tatbestandskatalog (BT-KAT-OWI) entry."""
+
+    tbnr: str | None = None
+    text: str | None = None
+    regelsatz_eur: int | float | None = None
+    unit: str | None = None
+    points: str | int | None = None
+    driving_ban: str | None = None
+    probation_category: str | None = None
+    norms: str | None = None
+    bkat: str | None = None
+    table: str | None = None
+    qualifier: str | None = None
+    valid_from: str | None = None
+    valid_to: str | None = None
+    attribution: str | None = None
+    source_url: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TatbestandskatalogFilters(Model):
+    """Filters echoed back by ``GET /reference-values/tatbestandskatalog``."""
+
+    tbnr: str | None = None
+    query: str | None = None
+    as_of: str | None = None
+    limit: int | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TatbestandskatalogSource(Model):
+    """Catalogue attribution and edition metadata for KBA Tatbestandskatalog responses."""
+
+    name: str | None = None
+    catalogue: str | None = None
+    edition: str | None = None
+    as_of: str | None = None
+    attribution: str | None = None
+    url: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TatbestandskatalogSearch(Response):
+    """Answer of ``GET /reference-values/tatbestandskatalog``."""
+
+    entries: list[TatbestandskatalogEntry] = _field(default_factory=list[TatbestandskatalogEntry])
+    total_returned: int | None = None
+    has_more: bool | None = None
+    as_of: str | None = None
+    filters_applied: TatbestandskatalogFilters | None = None
+    source: TatbestandskatalogSource | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TatbestandskatalogEntryResponse(Response):
+    """Answer of ``GET /reference-values/tatbestandskatalog/{tbnr}``."""
+
+    entry: TatbestandskatalogEntry | None = None
+    as_of: str | None = None
+    source: TatbestandskatalogSource | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -929,7 +1181,12 @@ class BranchCoverage(Model):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CoverageRange(Model):
-    """A date range a court is covered for. The wire key ``from`` is ``from_`` here."""
+    """A date range a court is covered for. The wire key ``from`` is ``from_`` here.
+
+    Attributes:
+        sources: Deprecated: always empty since API 0.125.0.
+        note: Deprecated: always empty since API 0.125.0.
+    """
 
     bucket: str | None = None
     court: str | None = None
@@ -937,9 +1194,11 @@ class CoverageRange(Model):
     from_: str | None = None
     until: str | None = None
     sources: list[str] = _field(default_factory=list[str])
+    """Deprecated: always empty since API 0.125.0."""
     exhaustive: bool | None = None
     ocr: bool | None = None
     note: str | None = None
+    """Deprecated: always empty since API 0.125.0."""
     holdings_earliest: str | None = None
 
 

@@ -21,6 +21,7 @@ from klaracase import (
     Finding,
     Norm,
     ResponseShapeError,
+    TatbestandskatalogSearch,
 )
 
 EXAMPLES = Path(__file__).parent / "fixtures" / "examples"
@@ -227,3 +228,29 @@ def test_credits_api_budget_is_absent_not_null_when_the_key_is_missing() -> None
     assert negative.api_budget is not None
     assert negative.api_budget.cents == -40
     assert negative.api_budget.credits_at_rate == 0
+
+
+def test_treaty_version_maps_from_and_keeps_nested_extra() -> None:
+    body = load("norms.show.treaty.json")
+    body["treaty"]["future_treaty_key"] = "ok"
+    body["treaty"]["edition"]["lands"][0]["future_land_key"] = 1
+    norm = Norm.from_dict(body)
+    assert norm.treaty is not None
+    assert norm.treaty.version is not None
+    assert norm.treaty.version.from_ == "2021-07-01"
+    assert norm.treaty.version.extra == {}
+    assert norm.treaty.extra == {"future_treaty_key": "ok"}
+    assert norm.treaty.edition is not None
+    assert norm.treaty.edition.lands[0].extra == {"future_land_key": 1}
+
+
+def test_tatbestandskatalog_keeps_nested_extra_and_decimal_regelsatz() -> None:
+    body = load("reference-values.tatbestandskatalog.json")
+    body["entries"][0]["regelsatz_eur"] = 28.5
+    body["entries"][0]["future_entry_key"] = True
+    body["source"]["future_source_key"] = "v2"
+    result = TatbestandskatalogSearch.from_dict(body)
+    assert result.entries[0].regelsatz_eur == 28.5
+    assert result.entries[0].extra == {"future_entry_key": True}
+    assert result.source is not None
+    assert result.source.extra == {"future_source_key": "v2"}

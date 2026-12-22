@@ -40,6 +40,9 @@ EXAMPLE_CLASSES: dict[str, type[Response]] = {
     "decisions.show.json": klaracase.Decision,
     "guidance.show.json": klaracase.Guidance,
     "norms.show.json": klaracase.Norm,
+    "norms.show.treaty.json": klaracase.Norm,
+    "reference-values.tatbestandskatalog.json": klaracase.TatbestandskatalogSearch,
+    "reference-values.tatbestandskatalog.show.json": klaracase.TatbestandskatalogEntryResponse,
     "research-rooms.store.json": klaracase.ResearchRoom,
     "search.json": klaracase.CrossTypeSearch,
 }
@@ -68,6 +71,8 @@ CONTRACT_CLASSES: dict[str, type[Response]] = {
     "GET /decisions/{id}": klaracase.Decision,
     "GET /norms/{reference}": klaracase.Norm,
     "GET /guidance/{reference}": klaracase.Guidance,
+    "GET /reference-values/tatbestandskatalog": klaracase.TatbestandskatalogSearch,
+    "GET /reference-values/tatbestandskatalog/{tbnr}": klaracase.TatbestandskatalogEntryResponse,
     "POST /research-rooms": klaracase.ResearchRoom,
     "GET /decisions/search": klaracase.DecisionSearch,
     "GET /search": klaracase.CrossTypeSearch,

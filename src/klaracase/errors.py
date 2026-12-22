@@ -34,6 +34,7 @@ __all__ = [
     "KlaracaseError",
     "KlaracaseTimeoutError",
     "KnownErrorCode",
+    "NotFoundDetailCode",
     "NotFoundError",
     "RateLimitError",
     "ResponseShapeError",
@@ -92,6 +93,7 @@ KnownErrorCode = Literal[
     "invalid_reference",
     "range_not_supported",
     "historical_version_unavailable",
+    "edition_not_in_force",
     "ambiguous",
     "sections_unavailable",
     "section_not_found",
@@ -110,6 +112,20 @@ InsufficientCreditsReason = (
     Literal["api_budget_empty", "api_budget_not_available", "plan_credits_exhausted"] | str
 )
 """``InsufficientCreditsError.reason``: a known value, or a plain string the API adds later."""
+
+NotFoundDetailCode = (
+    Literal[
+        "statute_unknown",
+        "section_unknown",
+        "state_law_out_of_scope",
+        "edition_unknown",
+        "treaty_copy_unavailable",
+        "treaty_version_not_held",
+    ]
+    | str
+)
+"""``NotFoundError.detail_code`` for ``GET /norms/{reference}``: a known code, or a plain string
+the API adds later."""
 
 ErrorCode = KnownErrorCode | str
 """``error.code``: a known code, or a plain string for a code the API adds later."""
@@ -223,7 +239,17 @@ class ForbiddenError(KlaracaseError):
 
 
 class NotFoundError(KlaracaseError):
-    """HTTP 404."""
+    """HTTP 404.
+
+    On ``GET /norms/{reference}``, a ``not_found`` problem may carry ``detail_code``:
+    ``statute_unknown``, ``section_unknown``, ``state_law_out_of_scope``, or (for interstate
+    treaties) ``edition_unknown``, ``treaty_copy_unavailable``, or ``treaty_version_not_held``.
+    """
+
+    @property
+    def detail_code(self) -> NotFoundDetailCode | None:
+        """Fine-grained ``not_found`` reason when the API sends one, else ``None``."""
+        return _str_member(self.extra, "detail_code")
 
 
 class ConflictError(KlaracaseError):
@@ -231,10 +257,12 @@ class ConflictError(KlaracaseError):
 
 
 class ValidationError(KlaracaseError):
-    """HTTP 422, or a request the client refused to send.
+    """HTTP 422, or a request the client refused to send. Never retried.
 
     A client-side refusal has ``code == "client_validation"`` and ``status is None``. ``errors``
-    maps a field name to a list of messages when the API sent one.
+    maps a field name to a list of messages when the API sent one. Operation-level 422 codes
+    include ``edition_not_in_force`` (a named interstate treaty edition outside its in-force
+    period on ``as_of``).
     """
 
     @property

@@ -283,3 +283,60 @@ def test_statute_cap_is_never_retried_even_with_short_retry_after() -> None:
     assert error.extra["cap"] == 60
     assert error.extra["resets_at"] == "2026-12-11T00:00:00+01:00"
     assert len(server.requests) == 1
+
+
+def test_edition_not_in_force_is_422_and_never_retried() -> None:
+    assert "edition_not_in_force" in typing.get_args(klaracase.KnownErrorCode)
+    server = serve(
+        {
+            "status": 422,
+            "headers": {"x-klaracase-api-release": "0.125.0"},
+            "body": {
+                "type": "https://klaracase.de/docs/api/errors#edition_not_in_force",
+                "title": "Unprocessable Content",
+                "status": 422,
+                "detail": "GlüStV 2021 was not in force on 2019-01-01.",
+                "code": "edition_not_in_force",
+                "requested_reference": "§ 4 GlüStV 2021",
+            },
+        }
+    )
+    server.repeat_last = True
+    with pytest.raises(klaracase.ValidationError) as caught:
+        client_for(server, max_retries=2).norms.get("§ 4 GlüStV 2021", as_of="2019-01-01")
+    error = caught.value
+    assert error.status == 422
+    assert error.code == "edition_not_in_force"
+    assert error.retryable is False
+    assert error.extra["requested_reference"] == "§ 4 GlüStV 2021"
+    assert len(server.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "detail_code",
+    ["edition_unknown", "treaty_copy_unavailable", "treaty_version_not_held"],
+)
+def test_norm_treaty_not_found_detail_codes(detail_code: str) -> None:
+    server = serve(
+        {
+            "status": 404,
+            "headers": {"x-klaracase-api-release": "0.125.0"},
+            "body": {
+                "type": "https://klaracase.de/docs/api/errors#not_found",
+                "title": "Not Found",
+                "status": 404,
+                "detail": "The requested treaty norm is not available.",
+                "code": "not_found",
+                "requested_reference": "§ 4 GlüStV 2099",
+                "detail_code": detail_code,
+            },
+        }
+    )
+    with pytest.raises(klaracase.NotFoundError) as caught:
+        client_for(server).norms.get("§ 4 GlüStV 2099")
+    error = caught.value
+    assert error.status == 404
+    assert error.code == "not_found"
+    assert error.detail_code == detail_code
+    assert error.extra["detail_code"] == detail_code
+    assert error.retryable is False

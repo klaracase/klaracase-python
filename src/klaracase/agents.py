@@ -70,15 +70,17 @@ def _choice(description: str, literal: Any) -> dict[str, Any]:
 _COURT_FILTERS: dict[str, Any] = {
     "court": _string("Court filter on the court name, for example BGH."),
     "branch": _choice(
-        "Court branch (Gerichtsbarkeit). It names the court jurisdiction, not the legal subject.",
+        "Court branch (Gerichtsbarkeit). It names the court jurisdiction, not the legal subject. "
+        "patent covers the Bundespatentgericht and the EPO Boards of Appeal.",
         Branch,
     ),
     "document_type": _choice("Restrict to one document type.", DocumentType),
     "cited_norm": _string("Only decisions that cite this norm, for example '§ 906 BGB'."),
     "cited_statutes": {
         "type": "array",
+        "maxItems": 8,
         "items": {"type": "string", "enum": _enum(CitedStatute)},
-        "description": "Only decisions that cite any section of these statutes.",
+        "description": "Only decisions that cite any section of these statutes (up to 8).",
     },
     "date_from": _string(f"Earliest decision date, inclusive. {_DATE}"),
     "date_to": _string(f"Latest decision date, inclusive. {_DATE}"),
@@ -176,8 +178,9 @@ _TOOLS: tuple[_Tool, ...] = (
     _Tool(
         name="get_norm",
         description=(
-            "Read the current text of one German or EU norm by its citation, for example "
-            "'§ 535 BGB' or 'Art. 6 DSGVO'. Costs 1 credit."
+            "Read the text of one German federal, EU or interstate treaty (Staatsvertrag) norm "
+            "by its citation, for example '§ 535 BGB', 'Art. 6 DSGVO' or '§ 4 GlüStV 2021'. "
+            "Free within the daily statute allowance."
         ),
         target="norms.get",
         properties={
@@ -286,6 +289,32 @@ _TOOLS: tuple[_Tool, ...] = (
         },
         required=("question",),
     ),
+    _Tool(
+        name="lookup_tatbestand",
+        description=(
+            "Look up German traffic offence codes (TBNR), Regelsatz fines in EUR, FAER points, "
+            "driving bans, probation categories and cited norms from the KBA Bundeseinheitlicher "
+            "Tatbestandskatalog (BT-KAT-OWI). Pass tbnr or query, or both. Free (0 credits)."
+        ),
+        target="reference_values.search_tatbestandskatalog",
+        properties={
+            "tbnr": _string(
+                "Optional 6-digit Tatbestandsnummer (TBNR), for example '137618'. "
+                "Required when query is omitted."
+            ),
+            "query": _string(
+                "Optional German keyword or norm search (2 to 200 characters), for example "
+                "'Rotlicht' or '§ 23 StVO'. Required when tbnr is omitted."
+            ),
+            "as_of": _string(f"Optional date to read entries valid on that day. {_DATE}"),
+            "limit": _integer(
+                "Optional maximum entries to return (1 to 25, default 10).",
+                minimum=1,
+                maximum=25,
+            ),
+        },
+        required=(),
+    ),
 )
 
 _BY_NAME = {tool.name: tool for tool in _TOOLS}
@@ -299,9 +328,9 @@ def tool_definitions(
     """Return tool definitions for an LLM provider.
 
     Args:
-        names: Which tools. ``None`` returns all seven: ``search_decisions``,
+        names: Which tools. ``None`` returns all eight: ``search_decisions``,
             ``cross_type_search``, ``get_decision``, ``get_norm``, ``check_citations``,
-            ``get_guidance`` and ``create_research_room``.
+            ``get_guidance``, ``create_research_room`` and ``lookup_tatbestand``.
         format: ``"anthropic"`` gives ``{"name", "description", "input_schema"}``. ``"openai"``
             gives ``{"type": "function", "function": {"name", "description", "parameters"}}``.
             ``"json_schema"`` gives ``{"name", "description", "parameters"}``.

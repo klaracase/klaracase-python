@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import dataclasses
+import datetime
 import io
 import json
 import pickle
@@ -19,6 +20,7 @@ import klaracase
 from klaracase import (
     ApiError,
     AsyncKlaracase,
+    CorpusCoverage,
     DocumentFailedError,
     DocumentTimeoutError,
     ForbiddenError,
@@ -27,8 +29,11 @@ from klaracase import (
     Klaracase,
     KlaracaseError,
     KlaracaseTimeoutError,
+    NormTreaty,
     RateLimitError,
     ResearchRoom,
+    TatbestandskatalogEntryResponse,
+    TatbestandskatalogSearch,
     TransportError,
     ValidationError,
 )
@@ -398,3 +403,177 @@ def test_corpus_facets_guidance_fields_sync_and_async() -> None:
 
     asyncio.run(run_async())
     assert server.requests[2].path == "/corpus/facets/subject_area"
+
+
+def test_tatbestandskatalog_search_sync_and_async() -> None:
+    server = serve(
+        ok("reference-values.tatbestandskatalog.json"),
+        ok("reference-values.tatbestandskatalog.json"),
+    )
+    client = client_for(server)
+    res = client.reference_values.search_tatbestandskatalog(
+        query="Rotlicht",
+        as_of=datetime.date(2026, 12, 16),
+        limit=10,
+    )
+    assert isinstance(res, TatbestandskatalogSearch)
+    assert res.total_returned == 1
+    assert res.has_more is False
+    assert res.as_of == "2026-12-16"
+    assert res.filters_applied is not None
+    assert res.filters_applied.query == "Rotlicht"
+    assert res.filters_applied.limit == 10
+    assert res.source is not None
+    assert res.source.edition == "15.1 Auflage"
+    assert len(res.entries) == 1
+    entry = res.entries[0]
+    assert entry.tbnr == "137618"
+    assert entry.regelsatz_eur == 200
+    assert entry.unit == "EUR"
+    assert entry.points == "2"
+    assert entry.driving_ban == "1 Monat"
+    assert entry.probation_category == "A"
+    assert entry.bkat == "132.3"
+    assert entry.valid_from == "2021-11-09"
+    assert entry.valid_to is None
+    assert server.requests[0].method == "GET"
+    assert server.requests[0].path == "/reference-values/tatbestandskatalog"
+    assert server.requests[0].query_map() == {
+        "query": "Rotlicht",
+        "as_of": "2026-12-16",
+        "limit": "10",
+    }
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            async_res = await async_client.reference_values.search_tatbestandskatalog(
+                tbnr="137618", as_of="2026-12-16"
+            )
+            assert isinstance(async_res, TatbestandskatalogSearch)
+            assert async_res.entries[0].tbnr == "137618"
+
+    asyncio.run(run_async())
+    assert server.requests[1].path == "/reference-values/tatbestandskatalog"
+    assert server.requests[1].query_map() == {"tbnr": "137618", "as_of": "2026-12-16"}
+
+
+def test_tatbestandskatalog_get_sync_and_async() -> None:
+    server = serve(
+        ok("reference-values.tatbestandskatalog.show.json"),
+        ok("reference-values.tatbestandskatalog.show.json"),
+    )
+    client = client_for(server)
+    res = client.reference_values.get_tatbestandskatalog(
+        "137618", as_of=datetime.date(2026, 12, 16)
+    )
+    assert isinstance(res, TatbestandskatalogEntryResponse)
+    assert res.entry is not None
+    assert res.entry.tbnr == "137618"
+    assert res.entry.regelsatz_eur == 200
+    assert res.as_of == "2026-12-16"
+    assert res.source is not None
+    assert res.source.catalogue == "Bundeseinheitlicher Tatbestandskatalog (BT-KAT-OWI)"
+    assert server.requests[0].method == "GET"
+    assert server.requests[0].path == "/reference-values/tatbestandskatalog/137618"
+    assert server.requests[0].query_map() == {"as_of": "2026-12-16"}
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            async_res = await async_client.reference_values.get_tatbestandskatalog("137/618")
+            assert isinstance(async_res, TatbestandskatalogEntryResponse)
+            assert async_res.entry is not None
+            assert async_res.entry.tbnr == "137618"
+
+    asyncio.run(run_async())
+    assert server.requests[1].path == "/reference-values/tatbestandskatalog/137%2F618"
+    assert server.requests[1].query_map() == {}
+
+
+def test_norms_get_interstate_treaty_sync_and_async() -> None:
+    server = serve(ok("norms.show.treaty.json"), ok("norms.show.treaty.json"))
+    client = client_for(server)
+    norm = client.norms.get("§ 4 GlüStV 2021")
+    assert norm.reference == "§ 4 GlüStV 2021"
+    assert norm.law is not None
+    assert norm.law.source_abbreviation == "GlüStV"
+    assert norm.law.law_level == "LAND"
+    assert norm.law.jurisdiction == "DE-SH"
+    assert norm.statutes is not None
+    assert norm.statutes.remaining == 299
+    assert isinstance(norm.treaty, NormTreaty)
+    assert norm.treaty.key == "glustv/2021/§4"
+    assert norm.treaty.edition_selected_by == "citation"
+    assert norm.treaty.work is not None
+    assert norm.treaty.work.abbreviation == "GlüStV"
+    assert norm.treaty.edition is not None
+    assert norm.treaty.edition.label == "GlüStV 2021"
+    assert norm.treaty.edition.instrument is not None
+    assert norm.treaty.edition.stand is not None
+    assert norm.treaty.edition.stand.in_force_from == "2023-01-01"
+    assert len(norm.treaty.edition.related_instruments) == 2
+    assert len(norm.treaty.edition.lands) == 16
+    assert norm.treaty.version is not None
+    assert norm.treaty.version.from_ == "2021-07-01"
+    assert norm.treaty.version.until is None
+    assert len(norm.treaty.other_editions) == 1
+    assert norm.treaty.other_editions[0].lifecycle == "superseded"
+    assert norm.treaty.served_copy is not None
+    assert norm.treaty.served_copy.state_code == "SH"
+    assert norm.treaty.served_copy.pinned_as == "reference_land"
+    assert norm.treaty.reading == "unofficial_consolidated_reading"
+    assert norm.treaty.wording_uncertain is False
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            async_norm = await async_client.norms.get("§ 4 GlüStV 2021", as_of="2026-10-05")
+            assert isinstance(async_norm.treaty, NormTreaty)
+            assert async_norm.treaty.date_used == "2026-10-05"
+
+    asyncio.run(run_async())
+    assert server.requests[1].query_map() == {"as_of": "2026-10-05"}
+
+
+def test_widened_cited_statutes_sync_and_async() -> None:
+    traffic_statutes = ["FeV", "StVZO", "FZV", "PflVG", "BKatV", "KfzPflVV"]
+    server = serve(
+        ok("decisions.search.json"),
+        ok("search.json"),
+        ok("decisions.search.json"),
+        ok("search.json"),
+    )
+    client = client_for(server)
+    client.decisions.search("Fahrerlaubnis", cited_statutes=traffic_statutes)
+    assert server.requests[0].query_map()["cited_statutes[]"] == traffic_statutes
+    client.search("Fahrerlaubnis", cited_statutes=[*traffic_statutes, "StVO", "UWG"])
+    assert server.requests[1].query_map()["cited_statutes[]"] == [*traffic_statutes, "StVO", "UWG"]
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.decisions.search("Fahrerlaubnis", cited_statutes=traffic_statutes)
+            await async_client.search("Fahrerlaubnis", cited_statutes=traffic_statutes)
+
+    asyncio.run(run_async())
+    assert server.requests[2].query_map()["cited_statutes[]"] == traffic_statutes
+    assert server.requests[3].query_map()["cited_statutes[]"] == traffic_statutes
+
+
+def test_corpus_coverage_deprecated_range_fields_sync_and_async() -> None:
+    server = serve(ok("corpus.coverage.json"), ok("corpus.coverage.json"))
+    client = client_for(server)
+    cov = client.corpus.coverage(branch="patent")
+    assert isinstance(cov, CorpusCoverage)
+    assert cov.coverage_ranges is not None
+    first = cov.coverage_ranges.ranges[0]
+    assert first.sources == []
+    assert first.note == ""
+    assert server.requests[0].query_map() == {"branch": "patent"}
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            async_cov = await async_client.corpus.coverage(branch="patent")
+            assert async_cov.coverage_ranges is not None
+            assert async_cov.coverage_ranges.ranges[0].sources == []
+            assert async_cov.coverage_ranges.ranges[0].note == ""
+
+    asyncio.run(run_async())
+    assert server.requests[1].query_map() == {"branch": "patent"}

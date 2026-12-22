@@ -24,9 +24,14 @@ from klaracase import (
     Klaracase,
     KlaracaseError,
     Norm,
+    NormTreaty,
+    NotFoundDetailCode,
+    NotFoundError,
     RateLimitError,
     ResearchRoom,
     SearchHit,
+    TatbestandskatalogEntryResponse,
+    TatbestandskatalogSearch,
     Timeout,
 )
 from klaracase.agents import dispatch, tool_definitions
@@ -39,7 +44,7 @@ def sync_usage(client: Klaracase, text: str) -> None:
         branch="ordentlich",
         date_from=datetime.date(2020, 1, 1),
         date_to="2026-10-01",
-        cited_statutes=["StGB", "UWG"],
+        cited_statutes=["StGB", "FeV", "StVZO", "FZV", "PflVG", "BKatV", "KfzPflVV", "UWG"],
         timeout=Timeout(30, connect=5),
         extra_headers={"X-Team": "a"},
         extra_query={"flag": True},
@@ -61,10 +66,18 @@ def sync_usage(client: Klaracase, text: str) -> None:
     assert_type(decision.ecli, str | None)
     assert_type(decision.available_sections, list[str])
 
-    norm = client.norms.get("§ 535 BGB", as_of="2026-01-01")
+    norm = client.norms.get("§ 4 GlüStV 2021", as_of="2026-01-01")
     assert_type(norm, Norm)
+    assert_type(norm.treaty, NormTreaty | None)
     if norm.norm is not None:
         assert_type(norm.norm.text, str | None)
+
+    tb_search = client.reference_values.search_tatbestandskatalog(
+        query="Rotlicht", as_of=datetime.date(2026, 12, 16), limit=10
+    )
+    assert_type(tb_search, TatbestandskatalogSearch)
+    tb_entry = client.reference_values.get_tatbestandskatalog("137618", as_of="2026-12-16")
+    assert_type(tb_entry, TatbestandskatalogEntryResponse)
 
     guidance = client.guidance.get("R 4.5 EStR", section="R 4.5", max_chars=1000)
     assert_type(guidance, Guidance)
@@ -112,6 +125,8 @@ def sync_usage(client: Klaracase, text: str) -> None:
 
     try:
         client.corpus.coverage()
+    except NotFoundError as error:
+        assert_type(error.detail_code, NotFoundDetailCode | None)
     except RateLimitError as error:
         assert_type(error.retry_after_seconds, float | None)
         assert_type(error.retryable, bool)
@@ -134,6 +149,10 @@ async def async_usage(client: AsyncKlaracase) -> None:
     assert_type(g, Guidance)
     r = await client.research_rooms.create("Frage?", confirmed=True)
     assert_type(r, ResearchRoom)
+    tb = await client.reference_values.search_tatbestandskatalog(query="Rotlicht")
+    assert_type(tb, TatbestandskatalogSearch)
+    tb_one = await client.reference_values.get_tatbestandskatalog("137618")
+    assert_type(tb_one, TatbestandskatalogEntryResponse)
     await client.aclose()
 
 

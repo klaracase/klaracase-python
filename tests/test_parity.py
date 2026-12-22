@@ -21,6 +21,7 @@ RESOURCES = [
     ("Corpus", "corpus"),
     ("GuidanceResource", "guidance"),
     ("ResearchRooms", "research_rooms"),
+    ("ReferenceValues", "reference_values"),
 ]
 CLIENT_ONLY_SYNC = {"close", "__enter__", "__exit__"}
 CLIENT_ONLY_ASYNC = {"aclose", "__aenter__", "__aexit__"}
@@ -41,6 +42,8 @@ THE_TWELVE = {
     "Corpus.facets",
     "GuidanceResource.get",
     "ResearchRooms.create",
+    "ReferenceValues.search_tatbestandskatalog",
+    "ReferenceValues.get_tatbestandskatalog",
 }
 
 

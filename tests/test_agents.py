@@ -30,6 +30,7 @@ TARGETS = {
     "check_citations": "citation_checks.create",
     "get_guidance": "guidance.get",
     "create_research_room": "research_rooms.create",
+    "lookup_tatbestand": "reference_values.search_tatbestandskatalog",
 }
 
 
@@ -53,7 +54,7 @@ def method_of(client: Klaracase | AsyncKlaracase, target: str) -> Any:
     return obj
 
 
-def test_all_seven_tools_in_a_fixed_order() -> None:
+def test_all_eight_tools_in_a_fixed_order() -> None:
     assert [d["name"] for d in tool_definitions()] == [
         "search_decisions",
         "cross_type_search",
@@ -62,6 +63,7 @@ def test_all_seven_tools_in_a_fixed_order() -> None:
         "check_citations",
         "get_guidance",
         "create_research_room",
+        "lookup_tatbestand",
     ]
     assert tuple(TARGETS) == TOOL_NAMES
 
@@ -124,6 +126,9 @@ def test_enums_come_from_the_request_literals() -> None:
     assert props["branch"]["enum"] == list(typing.get_args(klaracase.Branch))
     assert props["document_type"]["enum"] == list(typing.get_args(klaracase.DocumentType))
     assert props["cited_statutes"]["items"]["enum"] == list(typing.get_args(klaracase.CitedStatute))
+    assert props["cited_statutes"]["maxItems"] == 8
+    for statute in ("FeV", "StVZO", "FZV", "PflVG", "BKatV", "KfzPflVV"):
+        assert statute in props["cited_statutes"]["items"]["enum"]
     assert props["mode"]["enum"] == ["keyword", "semantic", "hybrid"]
 
 
@@ -173,6 +178,37 @@ def test_dispatch_create_research_room() -> None:
     body = json.loads(text)
     assert body["status"] == "preview"
     assert "api_version" not in body
+
+
+def test_dispatch_lookup_tatbestand() -> None:
+    server = serve(
+        example("reference-values.tatbestandskatalog"),
+        example("reference-values.tatbestandskatalog"),
+    )
+    text = dispatch(
+        client_for(server),
+        "lookup_tatbestand",
+        {"query": "Rotlicht", "as_of": "2026-12-16", "limit": 10},
+    )
+    body = json.loads(text)
+    assert body["entries"][0]["tbnr"] == "137618"
+    assert body["source"]["edition"] == "15.1 Auflage"
+    assert "api_version" not in body
+    assert server.requests[0].path == "/reference-values/tatbestandskatalog"
+    assert server.requests[0].query_map() == {
+        "query": "Rotlicht",
+        "as_of": "2026-12-16",
+        "limit": "10",
+    }
+
+    async def go() -> str:
+        http = httpx2.AsyncClient(transport=server.transport())
+        async with AsyncKlaracase(TOKEN, base_url=BASE, http_client=http) as client:
+            return await adispatch(client, "lookup_tatbestand", {"tbnr": "137618"})
+
+    async_body = json.loads(asyncio.run(go()))
+    assert async_body["entries"][0]["regelsatz_eur"] == 200
+    assert server.requests[1].query_map() == {"tbnr": "137618"}
 
 
 def test_get_decision_defaults_max_chars_to_4000_and_respects_a_choice() -> None:

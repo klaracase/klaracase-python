@@ -1,4 +1,4 @@
-"""Builders for the twelve API operations.
+"""Builders for the Klaracase REST API operations.
 
 Each function validates its arguments, encodes path parameters and returns an ``Operation``.
 Sync and async resources both call these, so the wire format is written once.
@@ -39,6 +39,8 @@ from .types import (
     SearchJurisdiction,
     SearchMode,
     SearchType,
+    TatbestandskatalogEntryResponse,
+    TatbestandskatalogSearch,
 )
 
 
@@ -211,6 +213,41 @@ def guidance_get(
         f"/guidance/{quote_segment(reference)}",
         Guidance,
         query=query_pairs({"section": section, "max_chars": max_chars}),
+    )
+
+
+def tatbestandskatalog_search(
+    *,
+    tbnr: str | None = None,
+    query: str | None = None,
+    as_of: str | datetime.date | None = None,
+    limit: int | None = None,
+) -> Operation[TatbestandskatalogSearch]:
+    return Operation(
+        "GET",
+        "/reference-values/tatbestandskatalog",
+        TatbestandskatalogSearch,
+        query=query_pairs(
+            {
+                "tbnr": tbnr,
+                "query": query,
+                "as_of": iso_date("as_of", as_of),
+                "limit": limit,
+            }
+        ),
+    )
+
+
+def tatbestandskatalog_get(
+    tbnr: str,
+    *,
+    as_of: str | datetime.date | None = None,
+) -> Operation[TatbestandskatalogEntryResponse]:
+    return Operation(
+        "GET",
+        f"/reference-values/tatbestandskatalog/{quote_segment(tbnr)}",
+        TatbestandskatalogEntryResponse,
+        query=query_pairs({"as_of": iso_date("as_of", as_of)}),
     )
 
 

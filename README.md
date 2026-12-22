@@ -11,7 +11,7 @@ is not a claim that the citation is fabricated.
 - Sync client `Klaracase` and async client `AsyncKlaracase`.
 - One runtime dependency: `httpx2`. Python 3.11 or newer.
 - Typed requests and typed responses (frozen dataclasses). Unknown response keys are kept.
-- API reference: https://klaracase.de/docs/api. This client targets API release 0.122.0.
+- API reference: https://klaracase.de/docs/api. This client targets API release 0.125.0.
 
 ## Install
 
@@ -67,9 +67,12 @@ decision = client.decisions.get("1 StR 185/01", section="Leitsatz")
 print(decision.ecli, decision.document_type)
 graph = client.decisions.citations(decision.id, direction="incoming")
 norm = client.norms.get("§ 535 BGB", as_of="2026-01-01")
+treaty_norm = client.norms.get("§ 4 GlüStV 2021")  # interstate treaty, carries treaty block
 guidance = client.guidance.get("R 4.5 EStR")
 room = client.research_rooms.create("Wann darf gekündigt werden?", confirmed=False)
 package = client.datapackages.create([decision.id], full_text=False)
+offences = client.reference_values.search_tatbestandskatalog(query="Rotlicht", limit=5)  # free
+offence = client.reference_values.get_tatbestandskatalog("137618")  # free
 coverage = client.corpus.coverage(top=5)  # free
 facets = client.corpus.facets("issuer", prefix="B")  # free
 recent = client.decisions.search("Untreue", date_from=datetime.date(2020, 1, 1))
@@ -331,7 +334,7 @@ logging setup, use the logger name `klaracase`.
 Search costs 1 credit. `decisions.get` costs 2 credits. `norms.get` is free within the daily
 statute allowance. `decisions.citations` costs 3. A data package costs 1 credit per decision (up
 to 10 for 10 decisions). A citation check costs `max(5, ceil(characters / 10000))` credits (from
-5 credits). Corpus calls, uploads and reads
+5 credits). Corpus calls, Tatbestandskatalog lookups, uploads and reads
 of a stored run are free. Every answer has `credits` with `metered`, `cost` and
 `credits_remaining`. `credits` is always an object, so `result.credits.cost` is safe to read; its
 fields are `None` when the account is not metered.
@@ -443,8 +446,8 @@ again = adapter.validate_python(decision.to_dict())  # validate a wire body
 ```
 
 Pydantic is stricter than the SDK decoder. It raises on a value of the wrong type, and it does not
-fill `extra` or `raw`. The wire key `from` of `CoverageRange` needs the SDK decoder
-(`CorpusCoverage.from_dict`).
+fill `extra` or `raw`. The wire key `from` of `CoverageRange` and `NormTreatyVersion` needs the
+SDK decoder (`CorpusCoverage.from_dict`, `Norm.from_dict`).
 
 ## Deprecations
 
@@ -470,8 +473,8 @@ two ways.
    It accepts the same API token as a Bearer token (`Authorization: Bearer <token>`). This is the
    way for the OpenAI Agents SDK, for LangChain with `langchain-mcp-adapters`, and for CrewAI.
 2. Use `klaracase.agents`. It needs no extra package. It gives you tool definitions and a
-   dispatcher for seven tools: `search_decisions`, `cross_type_search`, `get_decision`, `get_norm`,
-   `check_citations`, `get_guidance` and `create_research_room`.
+   dispatcher for eight tools: `search_decisions`, `cross_type_search`, `get_decision`, `get_norm`,
+   `check_citations`, `get_guidance`, `create_research_room` and `lookup_tatbestand`.
 
 ```python
 from klaracase.agents import dispatch, tool_definitions
@@ -554,7 +557,7 @@ The `repr` of a client never shows the token.
 This SDK follows semantic versioning, with the 0.x rule: until 1.0, a minor version (0.2.0) may
 change the public surface, and a patch version (0.1.1) only fixes bugs. Every change is listed in
 [CHANGELOG.md](CHANGELOG.md). All Klaracase SDKs bump together when the API contract changes. This
-version targets API release 0.122.0. The API itself only adds keys in v1, so a key that is new on
+version targets API release 0.125.0. The API itself only adds keys in v1, so a key that is new on
 the wire shows up in `extra` first and becomes a field in a later minor version.
 
 ## Stability and privacy

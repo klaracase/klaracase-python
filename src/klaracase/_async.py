@@ -56,6 +56,8 @@ from .types import (
     SearchJurisdiction,
     SearchMode,
     SearchType,
+    TatbestandskatalogEntryResponse,
+    TatbestandskatalogSearch,
 )
 
 T = TypeVar("T", bound=Response)
@@ -120,6 +122,7 @@ class AsyncKlaracase:
         self.corpus = Corpus(self)
         self.guidance = GuidanceResource(self)
         self.research_rooms = ResearchRooms(self)
+        self.reference_values = ReferenceValues(self)
 
     def __repr__(self) -> str:
         return (
@@ -246,14 +249,16 @@ class AsyncKlaracase:
             jurisdiction: ``DE``, ``EU`` or ``XI``. Narrows the laws section only.
             court: Court name filter on the decisions section, for example ``BGH``.
             branch: Gerichtsbarkeit (court branch). It names the court jurisdiction, not the legal
-                subject area. ``patent`` is the Bundespatentgericht alone.
+                subject area. ``patent`` covers the Bundespatentgericht and the EPO Boards of
+                Appeal.
             date_from: Earliest decision date, inclusive. A string ``YYYY-MM-DD`` or a date.
             date_to: Latest decision date, inclusive, not earlier than ``date_from``.
             mode: ``hybrid`` (default), ``keyword`` (not reranked) or ``semantic``.
             document_type: Restrict the decisions section to one document type.
             cited_norm: Restrict the decisions section to decisions whose Normenkette cites this
                 statute, for example ``§ 906 BGB``. Subdivisions nest.
-            cited_statutes: Any section of these statutes, for example ``["StGB", "StPO"]``.
+            cited_statutes: Any section of these statutes, up to 8 statutes, for example
+                ``["StGB", "StPO"]``.
             limit: Maximum results per section (default 5, capped at 10 by the server).
             bridge: Whether the server may add curated legal-register terms to your query
                 (default true). False searches your literal query.
@@ -341,11 +346,13 @@ class Decisions:
             court: Court filter on the indexed court name. The vocabulary is mixed and
                 chamber-level; ``corpus.facets("court_name")`` lists the values.
             branch: Gerichtsbarkeit (court branch) filter. It names the court jurisdiction that
-                decided the case, not the legal subject area.
+                decided the case, not the legal subject area. ``patent`` covers the
+                Bundespatentgericht and the EPO Boards of Appeal.
             document_type: Restrict to one decision document type.
             cited_norm: Restrict to decisions whose Normenkette cites this statute, for example
                 ``§ 906 BGB``. One canonical section token; subdivisions nest.
-            cited_statutes: Any section of these statutes, for example ``["StGB", "StPO"]``.
+            cited_statutes: Any section of these statutes, up to 8 statutes, for example
+                ``["StGB", "StPO"]``.
             date_from: Earliest decision date, inclusive. A string ``YYYY-MM-DD`` or a date. A
                 scanned decision can carry a wrong stored date.
             date_to: Latest decision date, inclusive, not earlier than ``date_from``.
@@ -552,12 +559,16 @@ class Norms:
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
     ) -> Norm:
-        """Read one norm (``GET /norms/{reference}``). Costs 1 credit per norm per credit period.
+        """Read one norm (``GET /norms/{reference}``). Free within the daily statute allowance.
+
+        Covers German federal, EU and allow-listed interstate treaty (Staatsvertrag) norms. An
+        interstate treaty answer also carries a ``treaty`` disclosure block.
 
         Args:
-            reference: The citation, for example ``§ 535 BGB`` or ``Art. 6 DSGVO``.
+            reference: The citation, for example ``§ 535 BGB``, ``Art. 6 DSGVO`` or
+                ``§ 4 GlüStV 2021``.
             jurisdiction: ``DE`` or ``EU``. Only read when the abbreviation is ambiguous.
-            as_of: Optional consolidation date, for example YYYY-MM-DD or a date.
+            as_of: Optional date, for example YYYY-MM-DD or a date.
             timeout: Seconds or a ``Timeout`` for this call only.
             extra_headers: Extra headers for this call only.
             extra_query: Extra query parameters for this call only.
@@ -838,7 +849,8 @@ class Corpus:
 
         Args:
             branch: Scope the report to one Gerichtsbarkeit slug. A branch is a court
-                jurisdiction, not a legal subject area. Omit it to report every branch.
+                jurisdiction, not a legal subject area. ``patent`` covers the Bundespatentgericht
+                and the EPO Boards of Appeal. Omit it to report every branch.
             top: Cap on the per-court rows, busiest first (default 20, maximum 100). The branch
                 rollup is never capped.
             timeout: Seconds or a ``Timeout`` for this call only.
@@ -963,5 +975,73 @@ class ResearchRooms:
                 curate=curate,
                 confirmed=confirmed,
             ),
+            request_options(timeout, extra_headers, extra_query),
+        )
+
+
+class ReferenceValues:
+    """Reference catalogues (KBA Tatbestandskatalog), free: ``client.reference_values``."""
+
+    def __init__(self, client: AsyncKlaracase) -> None:
+        self._client = client
+
+    async def search_tatbestandskatalog(
+        self,
+        *,
+        tbnr: str | None = None,
+        query: str | None = None,
+        as_of: str | datetime.date | None = None,
+        limit: int | None = None,
+        timeout: float | Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        extra_query: Mapping[str, str | int | bool] | None = None,
+    ) -> TatbestandskatalogSearch:
+        """Search the KBA Tatbestandskatalog (``GET /reference-values/tatbestandskatalog``). Free.
+
+        Look up German traffic offence codes (TBNR), Regelsatz fines in EUR, FAER points, driving
+        bans, probation categories and cited norms from the KBA Bundeseinheitlicher
+        Tatbestandskatalog (BT-KAT-OWI).
+
+        Args:
+            tbnr: Optional 6-digit Tatbestandsnummer (TBNR), for example ``137618``. Required
+                when ``query`` is omitted.
+            query: Optional German keyword or norm search (2 to 200 characters), for example
+                ``Rotlicht`` or ``§ 23 StVO``. Required when ``tbnr`` is omitted.
+            as_of: Optional date (``YYYY-MM-DD`` or a date, not in the future) to return entries
+                valid on that day instead of today.
+            limit: Optional maximum entries to return (1 to 25, default 10).
+            timeout: Seconds or a ``Timeout`` for this call only.
+            extra_headers: Extra headers for this call only.
+            extra_query: Extra query parameters for this call only.
+        """
+        return await self._client._execute(
+            ops.tatbestandskatalog_search(tbnr=tbnr, query=query, as_of=as_of, limit=limit),
+            request_options(timeout, extra_headers, extra_query),
+        )
+
+    async def get_tatbestandskatalog(
+        self,
+        tbnr: str,
+        *,
+        as_of: str | datetime.date | None = None,
+        timeout: float | Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        extra_query: Mapping[str, str | int | bool] | None = None,
+    ) -> TatbestandskatalogEntryResponse:
+        """Read one KBA Tatbestandsnummer (``GET /reference-values/tatbestandskatalog/{tbnr}``).
+
+        Free (0 credits). Returns 404 when no entry is valid on the requested date.
+
+        Args:
+            tbnr: The 6-digit Tatbestandsnummer (TBNR), for example ``137618``. Encoded as one
+                path segment.
+            as_of: Optional date (``YYYY-MM-DD`` or a date, not in the future) to return the
+                entry valid on that day instead of today.
+            timeout: Seconds or a ``Timeout`` for this call only.
+            extra_headers: Extra headers for this call only.
+            extra_query: Extra query parameters for this call only.
+        """
+        return await self._client._execute(
+            ops.tatbestandskatalog_get(tbnr, as_of=as_of),
             request_options(timeout, extra_headers, extra_query),
         )
