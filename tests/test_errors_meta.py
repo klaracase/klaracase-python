@@ -340,3 +340,48 @@ def test_norm_treaty_not_found_detail_codes(detail_code: str) -> None:
     assert error.detail_code == detail_code
     assert error.extra["detail_code"] == detail_code
     assert error.retryable is False
+
+
+@pytest.mark.parametrize(
+    ("code", "feature_module"),
+    [
+        ("feature_disabled_by_organization", "citation_check"),
+        ("plan_required", "workspace"),
+        ("reseller_tenant_forbidden", "research_rooms"),
+    ],
+)
+def test_feature_module_403_refusals_are_known_forbidden_and_never_retried(
+    code: str, feature_module: str
+) -> None:
+    assert code in typing.get_args(klaracase.KnownErrorCode)
+    server = serve(
+        {
+            "status": 403,
+            "headers": {"x-klaracase-api-release": "0.126.0"},
+            "body": {
+                "type": f"https://klaracase.de/docs/api/errors#{code}",
+                "title": "Forbidden",
+                "status": 403,
+                "detail": f"Feature module {feature_module} is unavailable.",
+                "code": code,
+                "feature_module": feature_module,
+            },
+        }
+    )
+    server.repeat_last = True
+    with pytest.raises(klaracase.ForbiddenError) as caught:
+        client_for(server, max_retries=2).corpus.coverage()
+    error = caught.value
+    assert error.status == 403
+    assert error.code == code
+    assert error.feature_module == feature_module
+    assert error.required_ability is None
+    assert error.retryable is False
+    assert len(server.requests) == 1
+
+
+def test_forbidden_error_feature_module_tolerates_missing_or_wrong_type() -> None:
+    bare = klaracase.ForbiddenError(code="forbidden", status=403)
+    assert bare.feature_module is None
+    wrong = klaracase.ForbiddenError(code="plan_required", status=403, extra={"feature_module": 7})
+    assert wrong.feature_module is None

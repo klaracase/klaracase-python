@@ -130,6 +130,10 @@ def test_enums_come_from_the_request_literals() -> None:
     for statute in ("FeV", "StVZO", "FZV", "PflVG", "BKatV", "KfzPflVV"):
         assert statute in props["cited_statutes"]["items"]["enum"]
     assert props["mode"]["enum"] == ["keyword", "semantic", "hybrid"]
+    assert props["sort"]["enum"] == list(typing.get_args(klaracase.DecisionSort))
+    dec_props = tool_definitions(["get_decision"])[0]["parameters"]["properties"]
+    assert dec_props["passages_for"]["type"] == "array"
+    assert dec_props["passages_for"]["maxItems"] == 5
 
 
 def test_descriptions_are_plain_and_pass_the_copy_lint() -> None:
@@ -239,6 +243,23 @@ def test_check_citations_is_reduced() -> None:
         ]
     assert "evidence" not in text
     assert server.requests[0].json() == {"text": "x" * 60}
+
+
+def test_check_citations_preserves_verification_seal_when_present() -> None:
+    body = json.loads((FIXTURES / "examples" / "citation-checks.store.json").read_text("utf-8"))
+    body["verification_seal"] = {
+        "seal_id": "kc_seal_01",
+        "verify_url": "https://verify.klaracase.de/s/kc_seal_01",
+    }
+    server = serve({"status": 200, "headers": {}, "body": body})
+    text = dispatch(
+        client_for(server),
+        "check_citations",
+        {"text": "x" * 60, "issue_seal": True, "project_id": "p-1"},
+    )
+    parsed = json.loads(text)
+    assert parsed["verification_seal"]["seal_id"] == "kc_seal_01"
+    assert server.requests[0].json() == {"text": "x" * 60, "issue_seal": True, "project_id": "p-1"}
 
 
 def test_dispatch_accepts_json_text_arguments() -> None:

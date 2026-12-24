@@ -43,6 +43,7 @@ from .types import (
     DecisionCitations,
     DecisionSearch,
     DecisionSearchParams,
+    DecisionSort,
     DocumentType,
     FacetField,
     FacetType,
@@ -323,6 +324,9 @@ class Decisions:
         *,
         court: str | None = None,
         branch: Branch | None = None,
+        spruchkoerper: str | None = None,
+        area: str | None = None,
+        sort: DecisionSort | None = None,
         document_type: DocumentType | None = None,
         cited_norm: str | None = None,
         cited_statutes: Sequence[CitedStatute | str] | None = None,
@@ -348,6 +352,11 @@ class Decisions:
             branch: Gerichtsbarkeit (court branch) filter. It names the court jurisdiction that
                 decided the case, not the legal subject area. ``patent`` covers the
                 Bundespatentgericht and the EPO Boards of Appeal.
+            spruchkoerper: Chamber or senate filter (Spruchkörper), up to 120 characters, for
+                example ``VIII. Zivilsenat`` or ``2. Senat``.
+            area: Legal subject area filter (Rechtsgebiet), up to 120 characters, for example
+                ``Mietrecht`` or ``Arbeitsrecht``.
+            sort: Result ordering: ``relevance`` (default) or ``most_cited``.
             document_type: Restrict to one decision document type.
             cited_norm: Restrict to decisions whose Normenkette cites this statute, for example
                 ``§ 906 BGB``. One canonical section token; subdivisions nest.
@@ -370,6 +379,9 @@ class Decisions:
                 query,
                 court=court,
                 branch=branch,
+                spruchkoerper=spruchkoerper,
+                area=area,
+                sort=sort,
                 document_type=document_type,
                 cited_norm=cited_norm,
                 cited_statutes=cited_statutes,
@@ -393,6 +405,7 @@ class Decisions:
         section: str | None = None,
         court: str | None = None,
         date: str | datetime.date | None = None,
+        passages_for: Sequence[str] | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -405,7 +418,9 @@ class Decisions:
         segment.
 
         Args:
-            id: A UUID, an Aktenzeichen or an ECLI.
+            id: A UUID, an Aktenzeichen, an ECLI, or an official reporter citation (``BVerfGE``,
+                or corroborated ``BGHZ``, ``BGHSt``, ``BSGE``, ``BAGE``, ``BFHE``, ``BVerwGE`` or
+                ``BVerfGK``).
             max_chars: Maximum characters of text to return (default 40000, minimum 500).
             rn_from: First Randnummer to return. Whole chunks come back, so the served span is
                 in ``returned_range``.
@@ -417,6 +432,9 @@ class Decisions:
                 ``BGH``. Ignored for UUIDs.
             date: Disambiguates an Aktenzeichen ``id``: the decision date, ``YYYY-MM-DD`` or a
                 date.
+            passages_for: Optional 1 to 5 short claim strings (5 to 500 characters each) to
+                locate top verbatim passages with Randnummer/section anchors locally inside this
+                decision.
             timeout: Seconds or a ``Timeout`` for this call only.
             extra_headers: Extra headers for this call only.
             extra_query: Extra query parameters for this call only.
@@ -430,6 +448,7 @@ class Decisions:
                 section=section,
                 court=court,
                 date=date,
+                passages_for=passages_for,
             ),
             request_options(timeout, extra_headers, extra_query),
         )
@@ -633,6 +652,8 @@ class CitationChecks:
         *,
         text: str,
         reference_date: str | datetime.date | None = None,
+        issue_seal: bool | None = None,
+        project_id: str | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -644,6 +665,8 @@ class CitationChecks:
         *,
         document_id: str,
         reference_date: str | datetime.date | None = None,
+        issue_seal: bool | None = None,
+        project_id: str | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -655,6 +678,8 @@ class CitationChecks:
         text: str | None = None,
         document_id: str | None = None,
         reference_date: str | datetime.date | None = None,
+        issue_seal: bool | None = None,
+        project_id: str | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -674,13 +699,20 @@ class CitationChecks:
                 the upload.
             reference_date: Optional document date, ``YYYY-MM-DD`` or a date. It applies to
                 every statute citation whose own sentence names no date. It changes no verdict.
+            issue_seal: Optional (default false). Set true to also issue an append-only, zero-PII
+                ``verify.klaracase.de`` verification seal at 0 extra credits.
+            project_id: Optional workspace project UUID to link this citation check run to.
             timeout: Seconds or a ``Timeout`` for this call only.
             extra_headers: Extra headers for this call only.
             extra_query: Extra query parameters for this call only.
         """
         return await self._client._execute(
             ops.citation_check_create(
-                text=text, document_id=document_id, reference_date=reference_date
+                text=text,
+                document_id=document_id,
+                reference_date=reference_date,
+                issue_seal=issue_seal,
+                project_id=project_id,
             ),
             request_options(timeout, extra_headers, extra_query),
         )
@@ -710,6 +742,8 @@ class CitationChecks:
         path_or_file: Path | str | bytes | BinaryIO,
         *,
         reference_date: str | datetime.date | None = None,
+        issue_seal: bool | None = None,
+        project_id: str | None = None,
         wait_timeout: float = 120.0,
         poll_interval: float = 1.0,
         filename: str | None = None,
@@ -723,6 +757,8 @@ class CitationChecks:
         Args:
             path_or_file: As the ``file`` argument of ``citation_check_documents.upload``.
             reference_date: Optional document date, as in :meth:`create`.
+            issue_seal: Optional, as in :meth:`create`.
+            project_id: Optional workspace project UUID, as in :meth:`create`.
             wait_timeout: Seconds to wait for the text extraction.
             poll_interval: Seconds between two polls.
             filename: The file name, required for bytes. Defaults to the name of the path.
@@ -737,7 +773,12 @@ class CitationChecks:
         ready = await documents.wait_until_ready(
             receipt.id, poll_interval=poll_interval, timeout=wait_timeout
         )
-        return await self.create(document_id=ready.id, reference_date=reference_date)
+        return await self.create(
+            document_id=ready.id,
+            reference_date=reference_date,
+            issue_seal=issue_seal,
+            project_id=project_id,
+        )
 
 
 class CitationCheckDocuments:
@@ -841,6 +882,10 @@ class Corpus:
         *,
         branch: Branch | None = None,
         top: int | None = None,
+        facet_field: FacetField | None = None,
+        facet_type: FacetType | None = None,
+        facet_norm: str | None = None,
+        facet_prefix: str | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -853,12 +898,27 @@ class Corpus:
                 and the EPO Boards of Appeal. Omit it to report every branch.
             top: Cap on the per-court rows, busiest first (default 20, maximum 100). The branch
                 rollup is never capped.
+            facet_field: Optional field to return indexed filter values instead of coverage
+                totals, for example ``court_name`` or ``cited_norms``. ``cited_norms`` requires
+                ``facet_norm``.
+            facet_type: Optional artifact scope for ``facet_field``: ``decision`` or ``law``.
+            facet_norm: Required with ``facet_field="cited_norms"`` (up to 120 characters): norm
+                family to list, for example ``§ 543 BGB``.
+            facet_prefix: Optional case-insensitive prefix filter for ``facet_field`` (up to 120
+                characters). Trailing spaces are preserved, for example ``"AG "``.
             timeout: Seconds or a ``Timeout`` for this call only.
             extra_headers: Extra headers for this call only.
             extra_query: Extra query parameters for this call only.
         """
         return await self._client._execute(
-            ops.corpus_coverage(branch=branch, top=top),
+            ops.corpus_coverage(
+                branch=branch,
+                top=top,
+                facet_field=facet_field,
+                facet_type=facet_type,
+                facet_norm=facet_norm,
+                facet_prefix=facet_prefix,
+            ),
             request_options(timeout, extra_headers, extra_query),
         )
 
@@ -942,6 +1002,7 @@ class ResearchRooms:
         groups: Sequence[ResearchRoomGroup | Mapping[str, Any]] | None = None,
         curate: str | None = None,
         confirmed: bool | None = None,
+        project_id: str | None = None,
         timeout: float | Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         extra_query: Mapping[str, str | int | bool] | None = None,
@@ -960,6 +1021,7 @@ class ResearchRooms:
             groups: Optional, at most 12 lines of case law.
             curate: "passed" (default) or "auto".
             confirmed: false (default) for a preview; true to store the room.
+            project_id: Optional workspace project UUID to link this room to.
             timeout: Seconds or a ``Timeout`` for this call only.
             extra_headers: Extra headers for this call only.
             extra_query: Extra query parameters for this call only.
@@ -974,6 +1036,7 @@ class ResearchRooms:
                 groups=groups,
                 curate=curate,
                 confirmed=confirmed,
+                project_id=project_id,
             ),
             request_options(timeout, extra_headers, extra_query),
         )

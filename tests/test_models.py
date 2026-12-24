@@ -254,3 +254,111 @@ def test_tatbestandskatalog_keeps_nested_extra_and_decimal_regelsatz() -> None:
     assert result.entries[0].extra == {"future_entry_key": True}
     assert result.source is not None
     assert result.source.extra == {"future_source_key": "v2"}
+
+
+def test_decision_search_sort_and_procedural_outcomes_decode_cleanly() -> None:
+    body = load("decisions.search.json")
+    body["sort"] = "most_cited"
+    body["results"][0]["procedural_outcomes"] = [
+        {
+            "state": "quashed_or_modified_see_deciding",
+            "pointer_de": "Aufgehoben durch BGH 1 StR 185/01.",
+            "rechtsmittel_outcome": "aufgehoben",
+            "outcome_source": "tenor",
+            "outcome_evidence": "Das Urteil wird aufgehoben.",
+            "decided_by": {
+                "artifact_id": "0193b0c4-5f1e-7a2b-9c3d-4e5f6a7b8c9d",
+                "court": "BGH",
+                "date": "2001-11-15",
+                "aktenzeichen": "1 StR 185/01",
+            },
+        }
+    ]
+    body["results"][0]["procedural_outcome_note"] = "Read the deciding judgment."
+    result = DecisionSearch.from_dict(body)
+    assert result.sort == "most_cited"
+    assert result.extra == {}
+    hit = result.results[0]
+    assert hit.extra == {}
+    assert hit.procedural_outcome_note == "Read the deciding judgment."
+    assert len(hit.procedural_outcomes) == 1
+    outcome = hit.procedural_outcomes[0]
+    assert outcome.state == "quashed_or_modified_see_deciding"
+    assert outcome.decided_by is not None
+    assert outcome.decided_by.court == "BGH"
+    assert outcome.decided_by.aktenzeichen == "1 StR 185/01"
+
+
+def test_decision_passages_for_decodes_cleanly() -> None:
+    body = load("decisions.show.json")
+    body["passages_for"] = [
+        {
+            "claim": "Vermoegensbetreuungspflicht des Geschaeftsfuehrers",
+            "matches": [
+                {
+                    "rn_start": 12,
+                    "rn_end": 13,
+                    "section": "Gründe",
+                    "excerpt": "Der Geschaeftsfuehrer verletzt seine Vermoegensbetreuungspflicht.",
+                    "matched_terms": ["geschaeftsfuehrer", "vermoegensbetreuungspflicht"],
+                    "match_strength": "strong",
+                }
+            ],
+        }
+    ]
+    body["passages_for_note"] = "Local lexical match only."
+    decision = Decision.from_dict(body)
+    assert decision.extra == {}
+    assert decision.passages_for_note == "Local lexical match only."
+    assert len(decision.passages_for) == 1
+    claim_match = decision.passages_for[0]
+    assert claim_match.claim == "Vermoegensbetreuungspflicht des Geschaeftsfuehrers"
+    assert len(claim_match.matches) == 1
+    match = claim_match.matches[0]
+    assert (match.rn_start, match.rn_end) == (12, 13)
+    assert match.section == "Gründe"
+    assert match.match_strength == "strong"
+    assert match.matched_terms == ["geschaeftsfuehrer", "vermoegensbetreuungspflicht"]
+
+
+def test_citation_check_verification_seal_and_matched_decision_outcomes() -> None:
+    body = load("citation-checks.store.json")
+    body["verification_seal"] = {
+        "seal_id": "kc_seal_01",
+        "verify_url": "https://verify.klaracase.de/s/kc_seal_01",
+        "mode": "citation_check",
+        "mode_label": "Citation check",
+        "document_sha256": "a" * 64,
+        "corpus_snapshot_date": "2026-12-24",
+        "issued_at": "2026-12-24T12:00:00+00:00",
+        "total_citations": 2,
+        "verified_count": 1,
+        "not_found_count": 1,
+        "flagged_count": 0,
+        "scope_disclosure": "Citation check attestation (zero-PII SHA-256 verification seal).",
+    }
+    body["findings"][0]["matched_decision"]["procedural_outcomes"] = [
+        {"state": "quashed_or_modified_see_deciding", "pointer_de": "Hinweis."}
+    ]
+    body["findings"][0]["matched_decision"]["procedural_outcome_note"] = "Pointer only."
+    run = CitationCheck.from_dict(body)
+    assert run.extra == {}
+    assert run.verification_seal is not None
+    assert run.verification_seal.extra == {}
+    assert run.verification_seal.seal_id == "kc_seal_01"
+    assert run.verification_seal.verify_url == "https://verify.klaracase.de/s/kc_seal_01"
+    assert run.verification_seal.verified_count == 1
+    assert run.findings[0].matched_decision is not None
+    assert run.findings[0].matched_decision.extra == {}
+    assert len(run.findings[0].matched_decision.procedural_outcomes) == 1
+    assert run.findings[0].matched_decision.procedural_outcome_note == "Pointer only."
+
+
+def test_corpus_coverage_decodes_folded_facets_without_extra() -> None:
+    body = load("corpus.facets.json")
+    cov = CorpusCoverage.from_dict(body)
+    assert cov.extra == {}
+    assert cov.field == "court_name"
+    assert cov.applies_to == "DECISION"
+    assert "BGH" in cov.values
+    assert cov.values["BGH"].value == 90000

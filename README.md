@@ -11,7 +11,7 @@ is not a claim that the citation is fabricated.
 - Sync client `Klaracase` and async client `AsyncKlaracase`.
 - One runtime dependency: `httpx2`. Python 3.11 or newer.
 - Typed requests and typed responses (frozen dataclasses). Unknown response keys are kept.
-- API reference: https://klaracase.de/docs/api. This client targets API release 0.125.0.
+- API reference: https://klaracase.de/docs/api. This client targets API release 0.126.0.
 
 ## Install
 
@@ -78,8 +78,10 @@ facets = client.corpus.facets("issuer", prefix="B")  # free
 recent = client.decisions.search("Untreue", date_from=datetime.date(2020, 1, 1))
 ```
 
-`decisions.get` takes a UUID, an Aktenzeichen or an ECLI. The client encodes a slash or a space in
-a path value for you. A date argument is a `YYYY-MM-DD` string or a `datetime.date`.
+`decisions.get` takes a UUID, an Aktenzeichen, an ECLI or an official reporter citation
+(`BVerfGE`, corroborated `BGHZ`/`BGHSt`/`BSGE`/`BAGE`/`BFHE`/`BVerwGE`/`BVerfGK`). The client
+encodes a slash or a space in a path value for you. A date argument is a `YYYY-MM-DD` string or a
+`datetime.date`.
 
 Every answer is a typed object, nested at every level: `hit.court`, `finding.verdict`,
 `finding.matched_decision.ecli`. See "Response objects" below.
@@ -235,7 +237,7 @@ except KlaracaseError as error:
 | `AuthenticationError` | 401 |
 | `InsufficientCreditsError` | 402, with `cost`, `balance`, and a `reason` and `top_up_url` when the API sends them |
 | `TokenLimitReachedError` | 402 `token_limit_reached`, with `unit`, `cap`, `spent`, `resets_at` and `settings_url`; a subclass of `InsufficientCreditsError`, so put it first in a chain of `except` clauses |
-| `ForbiddenError` | 403, with `required_ability` |
+| `ForbiddenError` | 403, with `required_ability` and `feature_module` |
 | `NotFoundError` | 404 |
 | `ConflictError` | 409 |
 | `ValidationError` (also `UnprocessableEntityError`) | 422, with `errors`; also a request the client refuses to send (`code == "client_validation"`, `status is None`) |
@@ -557,7 +559,7 @@ The `repr` of a client never shows the token.
 This SDK follows semantic versioning, with the 0.x rule: until 1.0, a minor version (0.2.0) may
 change the public surface, and a patch version (0.1.1) only fixes bugs. Every change is listed in
 [CHANGELOG.md](CHANGELOG.md). All Klaracase SDKs bump together when the API contract changes. This
-version targets API release 0.125.0. The API itself only adds keys in v1, so a key that is new on
+version targets API release 0.126.0. The API itself only adds keys in v1, so a key that is new on
 the wire shows up in `extra` first and becomes a field in a later minor version.
 
 ## Stability and privacy

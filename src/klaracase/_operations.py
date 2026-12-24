@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime
 import mimetypes
 import os
+import typing
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -28,6 +29,7 @@ from .types import (
     Decision,
     DecisionCitations,
     DecisionSearch,
+    DecisionSort,
     DocumentType,
     FacetField,
     FacetType,
@@ -57,6 +59,44 @@ def iso_date(name: str, value: str | datetime.date | None) -> str | None:
 
 MAX_SEARCH_PAGES = 10
 MAX_CITATION_PAGES = 20
+MAX_PASSAGES_FOR_CLAIMS = 5
+MIN_PASSAGES_FOR_CLAIM_CHARS = 5
+MAX_PASSAGES_FOR_CLAIM_CHARS = 500
+MAX_FILTER_STRING_CHARS = 120
+_DECISION_SORTS = frozenset(typing.get_args(DecisionSort))
+_FACET_FIELDS = frozenset(typing.get_args(FacetField))
+_FACET_TYPES = frozenset(typing.get_args(FacetType))
+
+
+def _checked_optional_str(name: str, value: str | None, *, max_length: int) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+        raise client_validation_error(f"{name} must be a string.")
+    if len(value) > max_length:
+        raise client_validation_error(f"{name} must be at most {max_length} characters.")
+    return value
+
+
+def _checked_passages_for(value: Sequence[str] | None) -> list[str] | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        raise client_validation_error("passages_for must be a list of strings, not one string.")
+    claims = list(value)
+    if not (1 <= len(claims) <= MAX_PASSAGES_FOR_CLAIMS):
+        raise client_validation_error(
+            f"passages_for must contain between 1 and {MAX_PASSAGES_FOR_CLAIMS} claim strings."
+        )
+    for claim in claims:
+        if not isinstance(claim, str) or not (  # pyright: ignore[reportUnnecessaryIsInstance]
+            MIN_PASSAGES_FOR_CLAIM_CHARS <= len(claim) <= MAX_PASSAGES_FOR_CLAIM_CHARS
+        ):
+            raise client_validation_error(
+                f"Each claim in passages_for must be a string of "
+                f"{MIN_PASSAGES_FOR_CLAIM_CHARS} to {MAX_PASSAGES_FOR_CLAIM_CHARS} characters."
+            )
+    return claims
 
 
 def checked_max_pages(max_pages: int, cap: int) -> int:
@@ -82,6 +122,9 @@ def decisions_search(
     *,
     court: str | None,
     branch: Branch | None,
+    spruchkoerper: str | None = None,
+    area: str | None = None,
+    sort: DecisionSort | None = None,
     document_type: DocumentType | None,
     cited_norm: str | None,
     cited_statutes: Sequence[CitedStatute | str] | None,
@@ -92,10 +135,17 @@ def decisions_search(
     page: int | None,
     bridge: bool | None,
 ) -> Operation[DecisionSearch]:
+    if sort is not None and sort not in _DECISION_SORTS:
+        raise client_validation_error("sort must be 'relevance' or 'most_cited'.")
     params = {
         "query": query,
         "court": court,
         "branch": branch,
+        "spruchkoerper": _checked_optional_str(
+            "spruchkoerper", spruchkoerper, max_length=MAX_FILTER_STRING_CHARS
+        ),
+        "area": _checked_optional_str("area", area, max_length=MAX_FILTER_STRING_CHARS),
+        "sort": sort,
         "document_type": document_type,
         "cited_norm": cited_norm,
         "cited_statutes": _string_list("cited_statutes", cited_statutes),
@@ -152,6 +202,7 @@ def decision_get(
     section: str | None,
     court: str | None,
     date: str | datetime.date | None,
+    passages_for: Sequence[str] | None = None,
 ) -> Operation[Decision]:
     params = {
         "max_chars": max_chars,
@@ -160,6 +211,7 @@ def decision_get(
         "section": section,
         "court": court,
         "date": iso_date("date", date),
+        "passages_for": _checked_passages_for(passages_for),
     }
     return Operation("GET", f"/decisions/{quote_segment(id)}", Decision, query=query_pairs(params))
 
@@ -268,6 +320,7 @@ def research_rooms_create(
     groups: Sequence[Mapping[str, Any]] | None = None,
     curate: str | None = None,
     confirmed: bool | None = None,
+    project_id: str | None = None,
 ) -> Operation[ResearchRoom]:
     body: dict[str, Any] = {"question": question}
     if sources is not None:
@@ -284,6 +337,8 @@ def research_rooms_create(
         body["curate"] = curate
     if confirmed is not None:
         body["confirmed"] = confirmed
+    if project_id is not None:
+        body["project_id"] = project_id
     return Operation("POST", "/research-rooms", ResearchRoom, json_body=body)
 
 
@@ -312,6 +367,8 @@ def citation_check_create(
     text: str | None,
     document_id: str | None,
     reference_date: str | datetime.date | None,
+    issue_seal: bool | None = None,
+    project_id: str | None = None,
 ) -> Operation[CitationCheck]:
     if (text is None) == (document_id is None):
         raise client_validation_error("Pass exactly one of text or document_id.")
@@ -322,6 +379,10 @@ def citation_check_create(
         body["document_id"] = document_id
     if reference_date is not None:
         body["reference_date"] = iso_date("reference_date", reference_date)
+    if issue_seal is not None:
+        body["issue_seal"] = issue_seal
+    if project_id is not None:
+        body["project_id"] = project_id
     return Operation("POST", "/citation-checks", CitationCheck, json_body=body)
 
 
@@ -348,12 +409,42 @@ def document_get(document_id: str) -> Operation[CitationCheckDocument]:
     )
 
 
-def corpus_coverage(*, branch: Branch | None, top: int | None) -> Operation[CorpusCoverage]:
+def corpus_coverage(
+    *,
+    branch: Branch | None,
+    top: int | None,
+    facet_field: FacetField | None = None,
+    facet_type: FacetType | None = None,
+    facet_norm: str | None = None,
+    facet_prefix: str | None = None,
+) -> Operation[CorpusCoverage]:
+    if facet_field is not None and facet_field not in _FACET_FIELDS:
+        raise client_validation_error(f"Unknown facet_field {facet_field!r}.")
+    if facet_type is not None and facet_type not in _FACET_TYPES:
+        raise client_validation_error("facet_type must be 'decision' or 'law'.")
+    checked_norm = _checked_optional_str(
+        "facet_norm", facet_norm, max_length=MAX_FILTER_STRING_CHARS
+    )
+    if facet_field == "cited_norms" and not checked_norm:
+        raise client_validation_error('facet_norm is required when facet_field is "cited_norms".')
+    # Do NOT trim facet_prefix: a trailing space is significant (e.g. "AG ").
+    checked_prefix = _checked_optional_str(
+        "facet_prefix", facet_prefix, max_length=MAX_FILTER_STRING_CHARS
+    )
     return Operation(
         "GET",
         "/corpus/coverage",
         CorpusCoverage,
-        query=query_pairs({"branch": branch, "top": top}),
+        query=query_pairs(
+            {
+                "branch": branch,
+                "top": top,
+                "facet_field": facet_field,
+                "facet_type": facet_type,
+                "facet_norm": checked_norm,
+                "facet_prefix": checked_prefix,
+            }
+        ),
     )
 
 

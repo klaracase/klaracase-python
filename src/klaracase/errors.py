@@ -56,6 +56,9 @@ KnownErrorCode = Literal[
     "pseudonymizer_token_refused",
     "two_factor_required",
     "token_ability_missing",
+    "feature_disabled_by_organization",
+    "plan_required",
+    "reseller_tenant_forbidden",
     "validation_failed",
     "rate_limited",
     "insufficient_credits",
@@ -227,15 +230,21 @@ class AuthenticationError(KlaracaseError):
 
 
 class ForbiddenError(KlaracaseError):
-    """HTTP 403: the token lacks an ability, or the organization refuses the call.
+    """HTTP 403: the token lacks an ability, or the organization refuses the call. Never retried.
 
-    ``required_ability`` is set when the problem is ``token_ability_missing``.
+    ``required_ability`` is set when the problem is ``token_ability_missing``. ``feature_module``
+    is set when the problem is a feature-module refusal (``feature_disabled_by_organization``,
+    ``plan_required``, or ``reseller_tenant_forbidden``).
     """
 
     @property
     def required_ability(self) -> str | None:
-        value = self.extra.get("required_ability")
-        return value if isinstance(value, str) else None
+        return _str_member(self.extra, "required_ability")
+
+    @property
+    def feature_module(self) -> str | None:
+        """Feature module slug when the problem is a module refusal, else ``None``."""
+        return _str_member(self.extra, "feature_module")
 
 
 class NotFoundError(KlaracaseError):

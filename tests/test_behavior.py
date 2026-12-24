@@ -577,3 +577,187 @@ def test_corpus_coverage_deprecated_range_fields_sync_and_async() -> None:
 
     asyncio.run(run_async())
     assert server.requests[1].query_map() == {"branch": "patent"}
+
+
+def test_decisions_search_0126_params_and_validation_sync_and_async() -> None:
+    server = serve(ok("decisions.search.json"), ok("decisions.search.json"))
+    client = client_for(server)
+    client.decisions.search(
+        "Mietminderung",
+        spruchkoerper="VIII. Zivilsenat",
+        area="Mietrecht",
+        sort="most_cited",
+    )
+    assert server.requests[0].query_map() == {
+        "query": "Mietminderung",
+        "spruchkoerper": "VIII. Zivilsenat",
+        "area": "Mietrecht",
+        "sort": "most_cited",
+    }
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.decisions.search(
+                "Mietminderung",
+                spruchkoerper="2. Senat",
+                area="Arbeitsrecht",
+                sort="relevance",
+            )
+
+    asyncio.run(run_async())
+    assert server.requests[1].query_map() == {
+        "query": "Mietminderung",
+        "spruchkoerper": "2. Senat",
+        "area": "Arbeitsrecht",
+        "sort": "relevance",
+    }
+
+    with pytest.raises(ValidationError) as bad_spruchkoerper:
+        client.decisions.search("Mietminderung", spruchkoerper="x" * 121)
+    assert bad_spruchkoerper.value.code == "client_validation"
+    with pytest.raises(ValidationError) as bad_area:
+        client.decisions.search("Mietminderung", area="x" * 121)
+    assert bad_area.value.code == "client_validation"
+    with pytest.raises(ValidationError) as bad_sort:
+        client.decisions.search("Mietminderung", sort="newest")  # type: ignore[arg-type]
+    assert bad_sort.value.code == "client_validation"
+
+
+def test_decisions_get_passages_for_and_reporter_citation_sync_and_async() -> None:
+    server = serve(ok("decisions.show.json"), ok("decisions.show.json"), ok("decisions.show.json"))
+    client = client_for(server)
+    claims = [
+        "Vermoegensbetreuungspflicht des Geschaeftsfuehrers",
+        "Nachteil im Sinne des § 266 StGB",
+    ]
+    client.decisions.get("BVerfGE 7, 198", passages_for=claims)
+    assert server.requests[0].path == "/decisions/BVerfGE%207%2C%20198"
+    assert server.requests[0].query_map() == {"passages_for[]": claims}
+
+    # passages_for is strictly optional
+    client.decisions.get("BGHZ 100, 1")
+    assert server.requests[1].query_map() == {}
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.decisions.get("1 StR 185/01", passages_for=(claims[0],))
+
+    asyncio.run(run_async())
+    assert server.requests[2].path == "/decisions/1%20StR%20185%2F01"
+    assert server.requests[2].query_map() == {"passages_for[]": [claims[0]]}
+
+    # Client-side validation for passages_for
+    for bad in (
+        "single claim string",
+        [],
+        ["claim one", "claim two", "claim three", "claim four", "claim five", "claim six"],
+        ["tiny"],
+        ["x" * 501],
+    ):
+        with pytest.raises(ValidationError) as caught:
+            client.decisions.get("1 StR 185/01", passages_for=bad)  # type: ignore[arg-type]
+        assert caught.value.code == "client_validation"
+
+
+def test_corpus_coverage_folded_facets_and_trailing_space_sync_and_async() -> None:
+    server = serve(ok("corpus.facets.json"), ok("corpus.facets.json"))
+    client = client_for(server)
+    res = client.corpus.coverage(
+        facet_field="court_name",
+        facet_type="decision",
+        facet_prefix="AG ",
+    )
+    assert res.field == "court_name"
+    assert server.requests[0].path == "/corpus/coverage"
+    # Trailing space in facet_prefix MUST NOT be trimmed
+    assert server.requests[0].query_map() == {
+        "facet_field": "court_name",
+        "facet_type": "decision",
+        "facet_prefix": "AG ",
+    }
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.corpus.coverage(
+                facet_field="cited_norms",
+                facet_norm="§ 543 BGB",
+                facet_prefix="§ 543 ",
+            )
+
+    asyncio.run(run_async())
+    assert server.requests[1].query_map() == {
+        "facet_field": "cited_norms",
+        "facet_norm": "§ 543 BGB",
+        "facet_prefix": "§ 543 ",
+    }
+
+    # Client-side validation for folded facet params
+    with pytest.raises(ValidationError) as missing_norm:
+        client.corpus.coverage(facet_field="cited_norms")
+    assert missing_norm.value.code == "client_validation"
+    with pytest.raises(ValidationError) as long_norm:
+        client.corpus.coverage(facet_field="cited_norms", facet_norm="x" * 121)
+    assert long_norm.value.code == "client_validation"
+    with pytest.raises(ValidationError) as long_prefix:
+        client.corpus.coverage(facet_field="court_name", facet_prefix="x" * 121)
+    assert long_prefix.value.code == "client_validation"
+    with pytest.raises(ValidationError) as bad_type:
+        client.corpus.coverage(
+            facet_field="court_name",
+            facet_type="guidance",  # type: ignore[arg-type]
+        )
+    assert bad_type.value.code == "client_validation"
+
+
+def test_citation_checks_issue_seal_and_project_id_sync_and_async() -> None:
+    server = serve(ok("citation-checks.store.json"), ok("citation-checks.store.json"))
+    client = client_for(server)
+    project_id = "0193b0c4-5f1e-7a2b-9c3d-4e5f6a7b8c9d"
+    client.citation_checks.create(
+        text="x" * 60,
+        issue_seal=True,
+        project_id=project_id,
+    )
+    assert server.requests[0].json() == {
+        "text": "x" * 60,
+        "issue_seal": True,
+        "project_id": project_id,
+    }
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.citation_checks.create(
+                document_id="0193b0c6-3c4d-7e5f-8a60-7c8d9e0f1a2b",
+                issue_seal=False,
+                project_id=project_id,
+            )
+
+    asyncio.run(run_async())
+    assert server.requests[1].json() == {
+        "document_id": "0193b0c6-3c4d-7e5f-8a60-7c8d9e0f1a2b",
+        "issue_seal": False,
+        "project_id": project_id,
+    }
+
+
+def test_research_rooms_project_id_sync_and_async() -> None:
+    server = serve(ok("research-rooms.store.json"), ok("research-rooms.store.json"))
+    client = client_for(server)
+    project_id = "0193b0c4-5f1e-7a2b-9c3d-4e5f6a7b8c9d"
+    client.research_rooms.create(
+        "Wann darf gekündigt werden?",
+        confirmed=False,
+        project_id=project_id,
+    )
+    assert server.requests[0].json()["project_id"] == project_id
+
+    async def run_async() -> None:
+        async with async_client_for(server) as async_client:
+            await async_client.research_rooms.create(
+                "Frage?",
+                confirmed=True,
+                project_id=project_id,
+            )
+
+    asyncio.run(run_async())
+    assert server.requests[1].json()["project_id"] == project_id

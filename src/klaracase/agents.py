@@ -33,7 +33,15 @@ from .errors import (
     RateLimitError,
     TokenLimitReachedError,
 )
-from .types import Branch, CitedStatute, DocumentType, NormJurisdiction, SearchMode, SearchType
+from .types import (
+    Branch,
+    CitedStatute,
+    DecisionSort,
+    DocumentType,
+    NormJurisdiction,
+    SearchMode,
+    SearchType,
+)
 from .types import SearchJurisdiction as _SearchJurisdiction
 
 if TYPE_CHECKING:
@@ -124,6 +132,18 @@ _TOOLS: tuple[_Tool, ...] = (
         properties={
             "query": _string("The search query, 2 to 500 characters."),
             **_COURT_FILTERS,
+            "spruchkoerper": _string(
+                "Chamber or senate filter (Spruchkörper), up to 120 characters, for example "
+                "'VIII. Zivilsenat'."
+            ),
+            "area": _string(
+                "Legal subject area filter (Rechtsgebiet), up to 120 characters, for example "
+                "'Mietrecht'."
+            ),
+            "sort": _choice(
+                "Result ordering: relevance (default) or most_cited.",
+                DecisionSort,
+            ),
             "limit": _integer("Most results to return. Default and maximum 20.", minimum=1),
             "page": _integer("Page number, 1 to 10.", minimum=1, maximum=10),
         },
@@ -156,13 +176,17 @@ _TOOLS: tuple[_Tool, ...] = (
         name="get_decision",
         description=(
             "Read the text of one German court decision. The id is an id from a search, an "
-            "Aktenzeichen or an ECLI. By default the text is cut to "
-            f"{DEFAULT_GET_DECISION_MAX_CHARS} characters. Ask for a section or a range of "
-            "Randnummern, or raise max_chars, to read more. Costs 1 credit."
+            "Aktenzeichen, an ECLI, or an official reporter citation (BVerfGE, corroborated "
+            "BGHZ/BGHSt/BSGE/BAGE/BFHE/BVerwGE/BVerfGK). By default the text is cut to "
+            f"{DEFAULT_GET_DECISION_MAX_CHARS} characters. Ask for a section, a range of "
+            "Randnummern, passages_for claims, or raise max_chars, to read more. Costs 2 credits."
         ),
         target="decisions.get",
         properties={
-            "id": _string("A decision id from a search, an Aktenzeichen or an ECLI."),
+            "id": _string(
+                "A decision id from a search, an Aktenzeichen, an ECLI, or an official reporter "
+                "citation (BVerfGE, corroborated BGHZ/BGHSt/BSGE/BAGE/BFHE/BVerwGE/BVerfGK)."
+            ),
             "max_chars": _integer(
                 f"Most characters of text. Default {DEFAULT_GET_DECISION_MAX_CHARS}, minimum 500.",
                 minimum=500,
@@ -172,6 +196,16 @@ _TOOLS: tuple[_Tool, ...] = (
             "section": _string("One section: Tenor, Leitsatz, Tatbestand or Gründe."),
             "court": _string("Court short form, to tell apart equal Aktenzeichen."),
             "date": _string(f"Decision date, to tell apart equal Aktenzeichen. {_DATE}"),
+            "passages_for": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {"type": "string", "minLength": 5, "maxLength": 500},
+                "description": (
+                    "Optional 1 to 5 claim strings (5 to 500 characters each) to locate top "
+                    "verbatim passages with Randnummer/section anchors inside this decision."
+                ),
+            },
         },
         required=("id",),
     ),
@@ -207,6 +241,16 @@ _TOOLS: tuple[_Tool, ...] = (
             "text": _string("The German legal text, 50 to 20000 characters."),
             "document_id": _string("The id of an upload with status ready."),
             "reference_date": _string(f"Optional date of the text, for statute citations. {_DATE}"),
+            "issue_seal": {
+                "type": "boolean",
+                "description": (
+                    "Optional (default false). Set true to issue a zero-PII verify.klaracase.de "
+                    "verification seal at 0 extra credits."
+                ),
+            },
+            "project_id": _string(
+                "Optional workspace project UUID to link this citation check run to."
+            ),
         },
         required=(),
     ),
@@ -286,6 +330,7 @@ _TOOLS: tuple[_Tool, ...] = (
                 "type": "boolean",
                 "description": "false (default) for a preview; true to store the room.",
             },
+            "project_id": _string("Optional workspace project UUID to link this room to."),
         },
         required=("question",),
     ),
@@ -474,6 +519,8 @@ def _render(tool: _Tool, result: Any) -> str:
                 if isinstance(finding, dict)
             ],
         }
+        if "verification_seal" in body:
+            reduced["verification_seal"] = body["verification_seal"]
         return _compact(reduced)
     body.pop("api_version", None)
     body.pop("changelog_url", None)

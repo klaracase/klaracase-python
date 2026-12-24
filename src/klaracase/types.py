@@ -57,8 +57,11 @@ __all__ = [
     "DecisionCitationParams",
     "DecisionCitations",
     "DecisionMetadata",
+    "DecisionPassageClaimMatch",
+    "DecisionPassageMatch",
     "DecisionSearch",
     "DecisionSearchParams",
+    "DecisionSort",
     "DeprecationNotice",
     "DocumentErrorCode",
     "DocumentStatus",
@@ -97,6 +100,9 @@ __all__ = [
     "NormTreatyWork",
     "NormVersion",
     "Pagination",
+    "PassageMatchStrength",
+    "ProceduralOutcome",
+    "ProceduralOutcomeDecidedBy",
     "Progress",
     "Qualifier",
     "QueryExpansion",
@@ -132,6 +138,7 @@ __all__ = [
     "TreatyReading",
     "UniqueCitation",
     "Verdict",
+    "VerificationSeal",
 ]
 
 Branch = Literal[
@@ -151,6 +158,10 @@ DocumentType = Literal[
     "Urteil", "Beschluss", "Verfügung", "Sonstige", "Gerichtsbescheid", "Schlussanträge"
 ]
 SearchMode = Literal["keyword", "semantic", "hybrid"]
+DecisionSort = Literal["relevance", "most_cited"]
+"""Ordering for ``GET /decisions/search``: ``relevance`` (default) or ``most_cited``."""
+PassageMatchStrength = Literal["strong", "partial", "weak"]
+"""Lexical match band on ``DecisionPassageMatch.match_strength``."""
 CitedStatute = Literal[
     "StGB",
     "StPO",
@@ -262,6 +273,9 @@ class DecisionSearchParams(TypedDict, total=False):
 
     court: str
     branch: Branch
+    spruchkoerper: str
+    area: str
+    sort: DecisionSort
     document_type: DocumentType
     cited_norm: str
     cited_statutes: Sequence[CitedStatute | str]
@@ -409,6 +423,28 @@ class Snippet(Model):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProceduralOutcomeDecidedBy(Model):
+    """Higher-court decision referenced by a procedural outcome pointer."""
+
+    artifact_id: str | None = None
+    court: str | None = None
+    date: str | None = None
+    aktenzeichen: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProceduralOutcome(Model):
+    """Pointer-only procedural outcome disclosure attached to a decision."""
+
+    state: str | None = None
+    pointer_de: str | None = None
+    rechtsmittel_outcome: str | None = None
+    outcome_source: str | None = None
+    outcome_evidence: str | None = None
+    decided_by: ProceduralOutcomeDecidedBy | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SearchHit(Model):
     """One row of a search: a decision row, or in ``search`` a law row.
 
@@ -436,6 +472,8 @@ class SearchHit(Model):
     source_url: str | None = None
     fortgeltung_checked: bool | None = None
     fortgeltung_note: str | None = None
+    procedural_outcomes: list[ProceduralOutcome] = _field(default_factory=list[ProceduralOutcome])
+    procedural_outcome_note: str | None = None
     confidence: Confidence | str | None = None
 
 
@@ -487,6 +525,7 @@ class DecisionSearch(Response):
     page: int | None = None
     limit: int | None = None
     mode: SearchMode | str | None = None
+    sort: DecisionSort | str | None = None
     frequently_cited_by_results: list[Any] = _field(default_factory=list[Any])
     query_expansion: QueryExpansion | None = None
     top_confidence: Confidence | str | None = None
@@ -550,6 +589,26 @@ class AvailableRange(Model):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class DecisionPassageMatch(Model):
+    """One verbatim passage matched locally inside a decision for ``passages_for``."""
+
+    rn_start: int | None = None
+    rn_end: int | None = None
+    section: str | None = None
+    excerpt: str | None = None
+    matched_terms: list[str] = _field(default_factory=list[str])
+    match_strength: PassageMatchStrength | str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DecisionPassageClaimMatch(Model):
+    """Local lexical passage matches for one claim passed in ``passages_for``."""
+
+    claim: str | None = None
+    matches: list[DecisionPassageMatch] = _field(default_factory=list[DecisionPassageMatch])
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Decision(Response):
     """Answer of ``GET /decisions/{id}``."""
 
@@ -564,6 +623,8 @@ class Decision(Response):
     metadata: DecisionMetadata | None = None
     fortgeltung_checked: bool | None = None
     fortgeltung_note: str | None = None
+    procedural_outcomes: list[ProceduralOutcome] = _field(default_factory=list[ProceduralOutcome])
+    procedural_outcome_note: str | None = None
     full_text: str | None = _field(default=None, repr=False)
     text_length: int | None = None
     truncated: bool | None = None
@@ -574,6 +635,10 @@ class Decision(Response):
     returned_range: AvailableRange | None = None
     available_range_scope: str | None = None
     has_rn_anchors: bool | None = None
+    passages_for: list[DecisionPassageClaimMatch] = _field(
+        default_factory=list[DecisionPassageClaimMatch]
+    )
+    passages_for_note: str | None = None
 
     @property
     def ecli(self) -> str | None:
@@ -1021,6 +1086,8 @@ class MatchedDecision(Model):
     ecli: str | None = None
     court: str | None = None
     date: str | None = None
+    procedural_outcomes: list[ProceduralOutcome] = _field(default_factory=list[ProceduralOutcome])
+    procedural_outcome_note: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1082,6 +1149,25 @@ class Finding(Model):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class VerificationSeal(Model):
+    """Zero-PII SHA-256 verification seal issued on ``POST /citation-checks`` when
+    ``issue_seal=True``."""
+
+    seal_id: str | None = None
+    verify_url: str | None = None
+    mode: str | None = None
+    mode_label: str | None = None
+    document_sha256: str | None = None
+    corpus_snapshot_date: str | None = None
+    issued_at: str | None = None
+    total_citations: int | None = None
+    verified_count: int | None = None
+    not_found_count: int | None = None
+    flagged_count: int | None = None
+    scope_disclosure: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CitationCheck(Response):
     """A citation check run (``POST /citation-checks`` and ``GET /citation-checks/{run}``).
 
@@ -1107,6 +1193,7 @@ class CitationCheck(Response):
     completed_at: str | None = None
     created_at: str | None = None
     payload_truncated: bool | None = None
+    verification_seal: VerificationSeal | None = None
 
     def by_verdict(self) -> dict[str, list[Finding]]:
         """Group the findings by verdict, in the order the API sent them.
@@ -1356,7 +1443,12 @@ class ResearchRoom(Response):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CorpusCoverage(Response):
-    """Answer of ``GET /corpus/coverage``."""
+    """Answer of ``GET /corpus/coverage``.
+
+    When ``facet_field`` is passed, the endpoint returns indexed facet values instead of coverage
+    totals (populated in ``field``, ``applies_to``, ``values``, ``total_values``, ``truncated``,
+    ``value_limit``, ``count_basis``, ``as_of`` and ``norm``).
+    """
 
     total_decisions: Count | None = None
     branches: list[BranchCoverage] = _field(default_factory=list[BranchCoverage])
@@ -1368,6 +1460,14 @@ class CorpusCoverage(Response):
     as_of: str | None = None
     filter_coverage_caveats: str | None = None
     law_coverage: LawCoverage | None = None
+    field: str | None = None
+    applies_to: str | None = None
+    values: dict[str, Count] = _field(default_factory=dict[str, Count])
+    total_values: int | None = None
+    truncated: bool | None = None
+    value_limit: int | None = None
+    count_basis: str | None = None
+    norm: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

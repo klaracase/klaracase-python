@@ -18,8 +18,10 @@ from klaracase import (
     Credits,
     CrossTypeSearch,
     Decision,
+    DecisionPassageClaimMatch,
     DecisionSearch,
     Finding,
+    ForbiddenError,
     Guidance,
     Klaracase,
     KlaracaseError,
@@ -27,12 +29,14 @@ from klaracase import (
     NormTreaty,
     NotFoundDetailCode,
     NotFoundError,
+    ProceduralOutcome,
     RateLimitError,
     ResearchRoom,
     SearchHit,
     TatbestandskatalogEntryResponse,
     TatbestandskatalogSearch,
     Timeout,
+    VerificationSeal,
 )
 from klaracase.agents import dispatch, tool_definitions
 
@@ -42,6 +46,9 @@ def sync_usage(client: Klaracase, text: str) -> None:
         "Untreue",
         court="BGH",
         branch="ordentlich",
+        spruchkoerper="1. Strafsenat",
+        area="Strafrecht",
+        sort="most_cited",
         date_from=datetime.date(2020, 1, 1),
         date_to="2026-10-01",
         cited_statutes=["StGB", "FeV", "StVZO", "FZV", "PflVG", "BKatV", "KfzPflVV", "UWG"],
@@ -55,16 +62,24 @@ def sync_usage(client: Klaracase, text: str) -> None:
         assert_type(hit.id, str)
         assert_type(hit.court, str | None)
         assert_type(hit.snippets[0].rn, int | None)
+        assert_type(hit.procedural_outcomes, list[ProceduralOutcome])
+        assert_type(hit.procedural_outcome_note, str | None)
     assert_type(found.credits, Credits)
     assert_type(found.credits.cost, int | None)
     assert_type(found.meta.status, int)
     assert_type(found.meta.headers, dict[str, str])
     assert_type(found.to_dict(), dict[str, Any])
 
-    decision = client.decisions.get("1 StR 185/01", section="Leitsatz")
+    decision = client.decisions.get(
+        "1 StR 185/01",
+        section="Leitsatz",
+        passages_for=["Vermoegensbetreuungspflicht des Geschaeftsfuehrers"],
+    )
     assert_type(decision, Decision)
     assert_type(decision.ecli, str | None)
     assert_type(decision.available_sections, list[str])
+    assert_type(decision.passages_for, list[DecisionPassageClaimMatch])
+    assert_type(decision.passages_for_note, str | None)
 
     norm = client.norms.get("§ 4 GlüStV 2021", as_of="2026-01-01")
     assert_type(norm, Norm)
@@ -89,18 +104,29 @@ def sync_usage(client: Klaracase, text: str) -> None:
         sources=["VIII ZR 45/19", "§ 573 BGB"],
         connections=[{"from_": "VIII ZR 45/19", "to": "§ 573 BGB", "kind": "applies_norm"}],
         confirmed=False,
+        project_id="0193b0c4-5f1e-7a2b-9c3d-4e5f6a7b8c9d",
     )
     assert_type(room, ResearchRoom)
     assert_type(room.status, str | None)
 
     search_res = client.search("Untreue", types=["guidance"])
     assert_type(search_res, CrossTypeSearch)
+    cov_facets = client.corpus.coverage(
+        facet_field="court_name", facet_type="decision", facet_prefix="AG "
+    )
+    assert_type(cov_facets.field, str | None)
     facets = client.corpus.facets("issuer")
     assert_type(facets.field, str)
 
-    run = client.citation_checks.create(text=text, reference_date=datetime.date(2026, 10, 1))
+    run = client.citation_checks.create(
+        text=text,
+        reference_date=datetime.date(2026, 10, 1),
+        issue_seal=True,
+        project_id="0193b0c4-5f1e-7a2b-9c3d-4e5f6a7b8c9d",
+    )
     assert_type(run, CitationCheck)
-    by_document = client.citation_checks.create(document_id="d1")
+    assert_type(run.verification_seal, VerificationSeal | None)
+    by_document = client.citation_checks.create(document_id="d1", issue_seal=False)
     assert_type(by_document, CitationCheck)
     uploaded = client.citation_check_documents.upload(Path("brief.pdf"))
     assert_type(uploaded.id, str)
@@ -125,6 +151,8 @@ def sync_usage(client: Klaracase, text: str) -> None:
 
     try:
         client.corpus.coverage()
+    except ForbiddenError as error:
+        assert_type(error.feature_module, str | None)
     except NotFoundError as error:
         assert_type(error.detail_code, NotFoundDetailCode | None)
     except RateLimitError as error:
@@ -162,6 +190,7 @@ def refusals(client: Klaracase) -> None:
     client.decisions.iter_pages("q")  # type: ignore[call-arg]
     client.decisions.iter_pages("q", max_pages=2, page=2)  # type: ignore[call-arg]
     client.decisions.search("q", branch="nonsense")  # type: ignore[arg-type]
+    client.decisions.search("q", sort="newest")  # type: ignore[arg-type]
     client.decisions.search("q", date_from=20260101)  # type: ignore[arg-type]
     hit = client.decisions.search("q").results[0]
     print(hit.not_a_field)  # type: ignore[attr-defined]

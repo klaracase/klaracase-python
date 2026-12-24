@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import inspect
 import json
 import re
 import typing
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 
 import klaracase
+from klaracase import AsyncKlaracase, Klaracase
 from klaracase import types as klaracase_types
 from klaracase.types import Response
 
@@ -76,6 +78,38 @@ CONTRACT_CLASSES: dict[str, type[Response]] = {
     "POST /research-rooms": klaracase.ResearchRoom,
     "GET /decisions/search": klaracase.DecisionSearch,
     "GET /search": klaracase.CrossTypeSearch,
+}
+
+# Contract sections that are not wrapped as dedicated SDK resources yet (call via client.post).
+UNWRAPPED_CONTRACT_OPERATIONS: set[str] = {
+    "POST /beleggate/check",
+}
+
+CONTRACT_METHODS: dict[str, str] = {
+    "POST /citation-checks": "citation_checks.create",
+    "GET /citation-checks/{run}": "citation_checks.get",
+    "POST /citation-check-documents": "citation_check_documents.upload",
+    "GET /citation-check-documents/{document}": "citation_check_documents.get",
+    "GET /decisions/{id}/citations": "decisions.citations",
+    "GET /corpus/coverage": "corpus.coverage",
+    "GET /corpus/facets/{field}": "corpus.facets",
+    "POST /datapackages": "datapackages.create",
+    "GET /decisions/{id}": "decisions.get",
+    "GET /norms/{reference}": "norms.get",
+    "GET /guidance/{reference}": "guidance.get",
+    "GET /reference-values/tatbestandskatalog": "reference_values.search_tatbestandskatalog",
+    "GET /reference-values/tatbestandskatalog/{tbnr}": "reference_values.get_tatbestandskatalog",
+    "POST /research-rooms": "research_rooms.create",
+    "GET /decisions/search": "decisions.search",
+    "GET /search": "search",
+}
+
+# Parameters listed in CONTRACT.md that are intentionally NOT exposed on the REST client.
+# - GET /norms/{reference} -> `references`: Scribe/MCP-only quirk. REST v1 NormController.php
+#   only resolves `{reference}` from the path segment; `references` batching exists on MCP only
+#   and leaks into OpenAPI/CONTRACT.md because GetNormRequest shares validation rules with MCP.
+CONTRACT_IGNORED_PARAMS: dict[str, set[str]] = {
+    "GET /norms/{reference}": {"references"},
 }
 
 
@@ -147,6 +181,24 @@ def enum_violations(value: Any, path: str = "") -> list[str]:
     return found
 
 
+def contract_parameters() -> dict[str, set[str]]:
+    """Query and body parameter names listed under each operation section of ``CONTRACT.md``."""
+    params_by_op: dict[str, set[str]] = {}
+    for section in re.split(r"^## ", CONTRACT, flags=re.MULTILINE)[1:]:
+        heading = section.split("\n", 1)[0].strip()
+        if not re.match(r"(GET|POST) /", heading):
+            continue
+        params_by_op[heading] = set(re.findall(r"^- `([^`]+)` \(", section, flags=re.MULTILINE))
+    return params_by_op
+
+
+def _client_method(client: Klaracase | AsyncKlaracase, target: str) -> Any:
+    obj: Any = client
+    for part in target.split("."):
+        obj = getattr(obj, part)
+    return obj
+
+
 def sources() -> list[tuple[str, type[Response], dict[str, Any]]]:
     items: list[tuple[str, type[Response], dict[str, Any]]] = []
     for name, cls in EXAMPLE_CLASSES.items():
@@ -154,6 +206,8 @@ def sources() -> list[tuple[str, type[Response], dict[str, Any]]]:
     for name, cls in BODY_CLASSES.items():
         items.append((f"body:{name}", cls, read(BODIES / name)))
     for heading, body in contract_blocks().items():
+        if heading in UNWRAPPED_CONTRACT_OPERATIONS:
+            continue
         items.append((f"contract:{heading}", CONTRACT_CLASSES[heading], body))
     return items
 
@@ -235,7 +289,44 @@ def test_every_conformance_body_is_mapped_or_skipped() -> None:
 
 
 def test_every_operation_section_of_the_contract_is_mapped() -> None:
-    assert set(contract_blocks()) == set(CONTRACT_CLASSES)
+    assert set(contract_blocks()) - UNWRAPPED_CONTRACT_OPERATIONS == set(CONTRACT_CLASSES)
+    assert set(CONTRACT_METHODS) == set(CONTRACT_CLASSES)
+
+
+def test_every_contract_parameter_is_accepted_by_the_client_method() -> None:
+    sync_client = Klaracase("klc_your_token_here")
+    async_client = AsyncKlaracase("klc_your_token_here")
+    try:
+        for heading, contract_params in contract_parameters().items():
+            if heading in UNWRAPPED_CONTRACT_OPERATIONS:
+                continue
+            ignored = CONTRACT_IGNORED_PARAMS.get(heading, set())
+            expected = contract_params - ignored
+            target = CONTRACT_METHODS[heading]
+            for client in (sync_client, async_client):
+                sig = inspect.signature(_client_method(client, target))
+                method_params = set(sig.parameters)
+                missing = expected - method_params
+                assert missing == set(), f"{heading} ({target}) missing {sorted(missing)}"
+                unexpected = ignored & method_params
+                assert unexpected == set(), (
+                    f"{heading} ({target}) must not expose {sorted(unexpected)}"
+                )
+    finally:
+        sync_client.close()
+
+
+def test_decisions_get_passages_for_is_optional_despite_scribe_required_quirk() -> None:
+    # Scribe marks `passages_for` as required in CONTRACT.md due to `passages_for.* => required`,
+    # but on the server `passages_for` is strictly optional.
+    sync_client = Klaracase("klc_your_token_here")
+    async_client = AsyncKlaracase("klc_your_token_here")
+    try:
+        for client in (sync_client, async_client):
+            param = inspect.signature(client.decisions.get).parameters["passages_for"]
+            assert param.default is None
+    finally:
+        sync_client.close()
 
 
 def test_every_response_class_has_an_example() -> None:
